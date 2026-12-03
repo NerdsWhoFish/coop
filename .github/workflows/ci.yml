@@ -159,15 +159,24 @@ jobs:
             test CODE_SIGNING_ALLOWED=NO
 
       - name: Test the child app
+        id: child-app-tests
         run: |
           COOP_IOS_SIMULATOR_ID="$(
             xcrun simctl list devices available --json |
               jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid'
           )"
           test -n "$COOP_IOS_SIMULATOR_ID"
-          xcodebuild -quiet \
+          xcodebuild \
             -skipPackagePluginValidation \
             -project ios/CooperWatch/CooperWatch.xcodeproj \
             -scheme CooperWatch \
             -destination "platform=iOS Simulator,id=$COOP_IOS_SIMULATOR_ID" \
+            -resultBundlePath "$RUNNER_TEMP/CooperWatch.xcresult" \
             test CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload child app test results on failure
+        if: ${{ failure() && steps.child-app-tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cooper-watch-test-results
+          path: ${{ runner.temp }}/CooperWatch.xcresult
