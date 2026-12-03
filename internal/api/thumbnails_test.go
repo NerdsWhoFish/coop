@@ -14,6 +14,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type thumbnailTransport func(*http.Request) (*http.Response, error)
@@ -109,6 +114,53 @@ func TestThumbnailFallsBackOnlyForMissingResolution(t *testing.T) {
 				if len(paths) != want {
 					t.Fatalf("requests=%d want=%d", len(paths), want)
 				}
+			}
+		})
+	}
+}
+
+func TestThumbnailMissingCandidates(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		fallback  int
+		wantCalls int
+		missing   bool
+		spanCode  codes.Code
+	}{
+		{"all_missing", http.StatusGone, 5, true, codes.Unset},
+		{"fallback_failure", http.StatusServiceUnavailable, 4, false, codes.Error},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			previous := otel.GetTracerProvider()
+			otel.SetTracerProvider(provider)
+			t.Cleanup(func() {
+				otel.SetTracerProvider(previous)
+				_ = provider.Shutdown(context.Background())
+			})
+
+			calls := 0
+			client := thumbnailClient(thumbnailTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if strings.HasSuffix(r.URL.Path, "maxresdefault.jpg") {
+					return thumbnailResponse(http.StatusNotFound, nil), nil
+				}
+				return thumbnailResponse(tc.fallback, nil), nil
+			}))
+			_, err := fetchThumbnail(t.Context(), client, testThumbnailURL, "abcdefghijk")
+			if err == nil || errors.Is(err, errThumbnailNotFound) != tc.missing || calls != tc.wantCalls {
+				t.Fatalf("fetch error=%v, calls=%d, want missing=%t, calls=%d", err, calls, tc.missing, tc.wantCalls)
+			}
+			spans := recorder.Ended()
+			if len(spans) != 1 {
+				t.Fatalf("got %d spans, want one fetch span", len(spans))
+			}
+			if got := spans[0].Status().Code; got != tc.spanCode {
+				t.Errorf("fetch span status=%v, want %v", got, tc.spanCode)
+			}
+			if tc.missing && len(spans[0].Events()) != 0 {
+				t.Errorf("missing thumbnail recorded fetch span events: %v", spans[0].Events())
 			}
 		})
 	}

@@ -109,6 +109,7 @@ Malformed feeds are never cached.
 
 The thumbnail proxy retries transient upstream failures and falls back to smaller YouTube-provided image sizes when a resolution is missing.
 It validates the complete image before returning HTTP 200, limits each request to ten seconds, and checks redirect destinations against the image host allowlist.
+When every candidate returns HTTP 404 or 410, the proxy returns HTTP 404 with `Cache-Control: no-store` and without recording an error span.
 Persistent upstream failures remain HTTP 502.
 
 When a client cancels a request and its work returns a cancellation error, the server records HTTP 499 at info level with trace correlation.

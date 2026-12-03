@@ -130,6 +130,7 @@ func TestThumbnailCancellationAndFailures(t *testing.T) {
 	s, logs, videoID := cancellationServer(t)
 	for _, scenario := range []string{
 		"database_canceled", "upstream_canceled", "upstream_503", "upstream_deadline",
+		"upstream_404", "upstream_410",
 		"canceled_transport_failure", "canceled_transport_deadline", "canceled_upstream_503",
 	} {
 		t.Run(scenario, func(t *testing.T) {
@@ -150,6 +151,10 @@ func TestThumbnailCancellationAndFailures(t *testing.T) {
 			http.DefaultTransport = thumbnailTransport(func(r *http.Request) (*http.Response, error) {
 				calls++
 				switch scenario {
+				case "upstream_404":
+					return thumbnailResponse(http.StatusNotFound, nil), nil
+				case "upstream_410":
+					return thumbnailResponse(http.StatusGone, nil), nil
 				case "canceled_transport_failure":
 					cancel()
 					return nil, errors.New("private-transport-failure")
@@ -179,6 +184,9 @@ func TestThumbnailCancellationAndFailures(t *testing.T) {
 			if wantError {
 				wantStatus = http.StatusBadGateway
 			}
+			if scenario == "upstream_404" || scenario == "upstream_410" {
+				wantStatus = http.StatusNotFound
+			}
 			if scenario == "database_canceled" {
 				wantCalls = 0
 			} else if scenario == "upstream_503" {
@@ -186,6 +194,9 @@ func TestThumbnailCancellationAndFailures(t *testing.T) {
 			}
 			if w.Code != wantStatus || calls != wantCalls {
 				t.Fatalf("status=%d calls=%d, want status=%d calls=%d", w.Code, calls, wantStatus, wantCalls)
+			}
+			if wantStatus == http.StatusNotFound && w.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("missing thumbnail has Cache-Control %q, want no-store", w.Header().Get("Cache-Control"))
 			}
 			assertCancellationLogs(t, logs, span, route, wantError)
 		})
