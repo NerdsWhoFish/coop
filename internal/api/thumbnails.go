@@ -35,6 +35,7 @@ const (
 )
 
 var errThumbnailRedirect = errors.New("thumbnail redirect rejected")
+var errThumbnailNotFound = errors.New("thumbnail not found")
 
 // Limit the combined buffers and decoded images, not just individual bodies.
 var thumbnailSlots = make(chan struct{}, 4)
@@ -69,6 +70,11 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if requestCanceled(r.Context(), err) {
 			writeRequestCanceled(w, r)
+			return
+		}
+		if errors.Is(err, errThumbnailNotFound) {
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
 			return
 		}
 		s.deps.Logger.WarnContext(r.Context(), "thumbnail unavailable", "error", err)
@@ -110,21 +116,18 @@ func fetchThumbnail(ctx context.Context, client *http.Client, rawURL, videoID st
 		return thumbnailImage{}, ctx.Err()
 	}
 
-	var lastErr error
 	for index, candidate := range thumbnailCandidates(rawURL, videoID) {
 		thumbnail, err := fetchThumbnailCandidate(ctx, client, candidate)
 		if err == nil {
 			span.SetAttributes(attribute.Bool("coop.thumbnail.fallback", index > 0))
 			return thumbnail, nil
 		}
-		lastErr = err
-		var failure *thumbnailError
-		if !errors.As(err, &failure) || (failure.status != http.StatusNotFound && failure.status != http.StatusGone) {
-			break
+		if !errors.Is(err, errThumbnailNotFound) {
+			recordThumbnailFailure(ctx, span, err, "thumbnail unavailable")
+			return thumbnailImage{}, err
 		}
 	}
-	recordThumbnailFailure(ctx, span, lastErr, "thumbnail unavailable")
-	return thumbnailImage{}, lastErr
+	return thumbnailImage{}, errThumbnailNotFound
 }
 
 func recordThumbnailFailure(ctx context.Context, span trace.Span, err error, message string) {
@@ -171,6 +174,9 @@ func requestThumbnail(ctx context.Context, client *http.Client, rawURL string) (
 		return thumbnailIOFailure(ctx, err, "transport")
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return thumbnailImage{}, false, errThumbnailNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
 		retry := resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 		failure := &thumbnailError{reason: "upstream_status", status: resp.StatusCode}
