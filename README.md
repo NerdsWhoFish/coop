@@ -1,3 +1,5 @@
+<!-- markdownlint-configure-file { "MD033": { "allowed_elements": ["a", "img", "p", "strong"] } } -->
+
 # Coop
 
 Self-hosted, parent-curated YouTube for kids.
@@ -91,7 +93,7 @@ Playback uses YouTube's official embedded player, so creators receive real views
 | `internal/ingest` | Scheduled approved-channel catalog refresh |
 | `internal/cleanup` | Daily expiry and ledger cleanup |
 | `internal/rank` | Recommendation scoring. Pure, no I/O |
-| `api/openapi.yaml` | The API contract, source of truth for both clients |
+| `ios/CoopKit/Sources/CoopKit/openapi.yaml` | The API contract shared by both clients |
 | `ios/CoopKit` | Generated Swift API client and shared native code |
 | `ios/CooperTheCop` | SwiftUI parent app and XcodeGen project source |
 | `ios/CooperWatch` | SwiftUI child app and XcodeGen project source |

@@ -17,7 +17,7 @@ var pathParameter = regexp.MustCompile(`\{[^}]+\}`)
 // OPTIONS lets ServeMux report methods without executing handlers or needing
 // database dependencies.
 func TestOpenAPIOperationsHaveServerRoutes(t *testing.T) {
-	contents, err := os.ReadFile("../../api/openapi.yaml")
+	contents, err := os.ReadFile("../../ios/CoopKit/Sources/CoopKit/openapi.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

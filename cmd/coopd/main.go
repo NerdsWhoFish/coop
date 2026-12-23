@@ -181,7 +181,7 @@ func runHealthcheck() error {
 	if err != nil {
 		return fmt.Errorf("healthcheck: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("healthcheck: %s returned %s", url, response.Status)

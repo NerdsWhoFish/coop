@@ -115,8 +115,19 @@ Persistent upstream failures remain HTTP 502.
 When a client cancels a request and its work returns a cancellation error, the server records HTTP 499 at info level with trace correlation.
 The request and thumbnail spans carry `coop.request.canceled=true` without marking the cancellation as a server failure.
 Deadlines and unrelated errors still produce failure telemetry, even if the client disconnects at the same time.
+
 Canceled writes retain their cancellation cause if PostgreSQL transaction cleanup reports that the transaction or connection has already closed.
 This does not suppress commit failures or independent rollback failures.
+
+Enable native iOS operation diagnostics with `observability.nativeTelemetry` on the Helm chart, alongside the existing configured OTLP endpoint.
+A bare server can enable the relay with `COOP_SERVER_NATIVE_TELEMETRY=true`.
+
+The relay starts disabled.
+Both apps require HTTPS and their existing sign-in or pairing credential.
+Reports contain a bounded operation, outcome and duration plus per-request W3C trace context.
+Successful playback leases generate no native report.
+The server limits accepted reports to 120 per minute.
+Look for `ios.*` spans and `native.operation` logs on service `coop`.
 
 The server runs migrations before accepting traffic.
 Read release notes before rolling back across a schema change.

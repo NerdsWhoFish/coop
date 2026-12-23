@@ -30,7 +30,7 @@ func writeRequestCanceled(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(statusClientClosedRequest)
 }
 
-// errorBody is the shape every failure takes, matching api/openapi.yaml.
+// errorBody follows CoopKit's OpenAPI contract.
 type errorBody struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`

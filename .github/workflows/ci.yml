@@ -123,7 +123,8 @@ jobs:
 
       - name: Validate the spec
         run: |
-          npx --yes @redocly/cli@latest lint api/openapi.yaml \
+          npx --yes @redocly/cli@latest lint \
+            ios/CoopKit/Sources/CoopKit/openapi.yaml \
             --skip-rule no-empty-servers \
             --skip-rule operation-4xx-response
 
@@ -145,6 +146,7 @@ jobs:
           xcodegen generate --spec ios/CooperWatch/project.yml
 
       - name: Test the parent app
+        id: parent-tests
         run: |
           COOP_IOS_SIMULATOR_ID="$(
             xcrun simctl list devices available --json |
@@ -153,12 +155,14 @@ jobs:
           test -n "$COOP_IOS_SIMULATOR_ID"
           xcodebuild -quiet \
             -skipPackagePluginValidation \
+            -resultBundlePath "$RUNNER_TEMP/coop-parent.xcresult" \
             -project ios/CooperTheCop/CooperTheCop.xcodeproj \
             -scheme CooperTheCop \
             -destination "platform=iOS Simulator,id=$COOP_IOS_SIMULATOR_ID" \
             test CODE_SIGNING_ALLOWED=NO
 
       - name: Test the child app
+        id: child-tests
         run: |
           COOP_IOS_SIMULATOR_ID="$(
             xcrun simctl list devices available --json |
@@ -167,7 +171,22 @@ jobs:
           test -n "$COOP_IOS_SIMULATOR_ID"
           xcodebuild -quiet \
             -skipPackagePluginValidation \
+            -resultBundlePath "$RUNNER_TEMP/coop-child.xcresult" \
             -project ios/CooperWatch/CooperWatch.xcodeproj \
             -scheme CooperWatch \
             -destination "platform=iOS Simulator,id=$COOP_IOS_SIMULATOR_ID" \
             test CODE_SIGNING_ALLOWED=NO
+
+      - name: Report failed native test assertions
+        if: >-
+          failure() &&
+          (steps.parent-tests.outcome == 'failure' || steps.child-tests.outcome == 'failure')
+        shell: bash
+        run: |
+          for app in parent child; do
+            result="$RUNNER_TEMP/coop-$app.xcresult"
+            if [[ -d "$result" ]]; then
+              xcrun xcresulttool get test-results summary --path "$result" |
+                jq -r '.testFailures[]? | "\(.testName): \(.failureText)"'
+            fi
+          done

@@ -11,7 +11,7 @@ import (
 	"github.com/nerdswhofish/coop/internal/youtube"
 )
 
-// The shapes here mirror api/openapi.yaml. Responses are built from explicit
+// The shapes here mirror CoopKit's OpenAPI contract. Responses use explicit
 // DTOs rather than serialised store rows, so a new column cannot leak to a
 // client by accident.
 

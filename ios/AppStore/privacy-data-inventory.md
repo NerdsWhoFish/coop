@@ -22,10 +22,18 @@ It is not a legal conclusion and does not replace the answers published in App S
 | Search terms | Return policy-filtered search results | Yes, while the request is processed | No | Sent to the self-hosted Coop server and Google YouTube Data API, then discarded |
 | Embedded playback requests | Play an approved YouTube video | Potentially | No Coop tracking | Sent from the device to YouTube's privacy-enhanced embed host |
 
+## Operator-enabled native diagnostics
+
+Both apps can report selected API operation classes, outcomes and durations to the operator's HTTPS server.
+Reports include per-request trace context.
+Cooper Watch reports playback lease failures.
+The relay excludes credentials, user and device identifiers, watched content, search terms and request URLs.
+The operator controls the server's telemetry destination and retention.
+
 ## Open questions before publication
 
 - Confirm what identifiers, cookies, or network metadata YouTube receives from `youtube-nocookie.com` during playback.
-- Confirm whether crash reporting or diagnostics will be added before release.
+- Confirm declarations for operator-enabled diagnostics before publication.
 - Decide the Cooper Watch Kids Category status and applicable parental-consent process.
 - Confirm the final archive's export classification.
 
@@ -37,5 +45,5 @@ It is not a legal conclusion and does not replace the answers published in App S
 - Expired operational rows are removed on startup and daily thereafter.
 - Watch activity, reactions, subscriptions, requests, suppression history, policy audit events, children, parents, and revoked device records remain until their child or family is deleted.
 - Deleting a family from Cooper The Cop cascades through all tenant-owned PostgreSQL records, including the audit history.
-- Application request logs contain the URL path but omit query strings, request bodies, credentials, and search text.
+- Application request logs contain route templates, method and status.
 - Reverse-proxy, platform, database-backup, and infrastructure-log retention is controlled by the self-hosting operator and must be disclosed in that operator's privacy policy.
