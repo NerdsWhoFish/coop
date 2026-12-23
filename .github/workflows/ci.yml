@@ -123,7 +123,8 @@ jobs:
 
       - name: Validate the spec
         run: |
-          npx --yes @redocly/cli@latest lint api/openapi.yaml \
+          npx --yes @redocly/cli@latest lint \
+            ios/CoopKit/Sources/CoopKit/openapi.yaml \
             --skip-rule no-empty-servers \
             --skip-rule operation-4xx-response
 

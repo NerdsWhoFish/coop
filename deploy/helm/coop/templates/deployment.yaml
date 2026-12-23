@@ -64,6 +64,10 @@ spec:
               value: http/protobuf
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: {{ printf "deployment.environment.name=%s" .Values.observability.environment | quote }}
+            {{- if .Values.observability.nativeTelemetry }}
+            - name: COOP_SERVER_NATIVE_TELEMETRY
+              value: "true"
+            {{- end }}
             {{- end }}
             {{- if .Values.updates.enabled }}
             - name: COOP_UPDATES_ENABLED

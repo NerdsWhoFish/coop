@@ -50,6 +50,7 @@ type Server struct {
 	deps                 Deps
 	mux                  *http.ServeMux
 	trustedProxyPrefixes []netip.Prefix
+	nativeEventLimit     nativeEventLimit
 }
 
 // NewServer wires the routes.
@@ -117,6 +118,7 @@ func (s *Server) routes() {
 	}
 
 	parent("GET /api/v1/parent/me", s.handleParentMe)
+	parent("POST /api/v1/parent/client-events", s.handleParentClientEvent)
 	parent("GET /api/v1/parent/audit", s.handleAuditEvents)
 
 	parent("GET /api/v1/parent/family", s.handleGetFamily)
@@ -185,6 +187,7 @@ func (s *Server) routes() {
 
 	m.HandleFunc("POST /api/v1/child/pair", s.handle(s.handlePair))
 	child("GET /api/v1/child/me", s.handleChildMe)
+	child("POST /api/v1/child/client-events", s.handleChildClientEvent)
 	child("GET /api/v1/child/feed", s.handleChildFeed)
 	child("GET /api/v1/child/discovery", s.handleChildDiscovery)
 	child("GET /api/v1/child/shorts", s.handleChildShorts)

@@ -67,7 +67,8 @@
       "required": ["otlpEndpoint", "environment"],
       "properties": {
         "otlpEndpoint": { "type": "string", "pattern": "^(http://.+)?$" },
-        "environment": { "type": "string", "minLength": 1 }
+        "environment": { "type": "string", "minLength": 1 },
+        "nativeTelemetry": { "type": "boolean" }
       }
     },
     "resources": { "type": "object" },

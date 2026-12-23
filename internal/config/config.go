@@ -45,6 +45,7 @@ type Server struct {
 	ShutdownTimeout   time.Duration `toml:"shutdown_timeout" env:"SERVER_SHUTDOWN_TIMEOUT"`
 	MaxHeaderBytes    int           `toml:"max_header_bytes" env:"SERVER_MAX_HEADER_BYTES"`
 	TrustedProxyCIDRs []string      `toml:"trusted_proxy_cidrs" env:"SERVER_TRUSTED_PROXY_CIDRS" envSeparator:","`
+	NativeTelemetry   bool          `toml:"native_telemetry"    env:"SERVER_NATIVE_TELEMETRY"`
 
 	// PublicURL is the externally reachable base URL. Pairing codes embed it, so
 	// a wrong value here produces devices that pair and then reach nothing.

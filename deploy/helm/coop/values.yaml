@@ -68,6 +68,7 @@ apns:
 observability:
   otlpEndpoint: ""
   environment: production
+  nativeTelemetry: false
 
 # Over-the-air application releases, read from a Fledge server. Coop hosts no
 # packages itself, so this needs no storage.

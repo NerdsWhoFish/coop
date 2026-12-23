@@ -130,6 +130,9 @@ func (s *Server) withParent(h parentHandler) handlerFunc {
 		if err := s.deps.Accounts.TouchSession(r.Context(), session.ID, clientApp(r)); err != nil {
 			s.deps.Logger.Debug("touching session", "error", err)
 		}
+		if s.deps.Config.Server.NativeTelemetry {
+			w.Header().Set(nativeTelemetryHeader, "1")
+		}
 
 		return h(w, r, principal)
 	}
@@ -160,6 +163,9 @@ func (s *Server) withChild(h childHandler) handlerFunc {
 
 		if err := s.deps.Accounts.TouchDevice(r.Context(), device.ID, clientApp(r)); err != nil {
 			s.deps.Logger.Debug("touching device", "error", err)
+		}
+		if s.deps.Config.Server.NativeTelemetry && !fromCookie {
+			w.Header().Set(nativeTelemetryHeader, "1")
 		}
 
 		return h(w, r, auth.Child{
