@@ -325,7 +325,6 @@ jobs:
           export COOP_ANDROID_VERSION_NAME="${VERSION#v}"
           unset SIGNING
 
-          sdkmanager --install 'platforms;android-36' 'build-tools;35.0.0'
           ./gradlew --no-daemon --console=plain \
             :app:testDebugUnitTest :app:lintDebug :app:stageRelease
           unset COOP_ANDROID_KEYSTORE_PASSWORD COOP_ANDROID_KEY_PASSWORD
