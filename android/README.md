@@ -23,6 +23,8 @@ The child can see request decisions while the app is open through its foreground
 
 ## Stage a signed release
 
+CI can build and publish just this app. Use **Cut mobile release** with platform `android`. See the [release runbook](../docs/RELEASING.md) for dispatch instructions. The `android-release` environment must allow `main` and supply `COOP_ANDROID_SIGNING` as a protected secret. It contains the original signing identity as a JSON object with `alias`, `keystoreBase64`, and `password`.
+
 Keep the application ID and the signing certificate used by the installed app. Use a version code greater than every published build. Set the variables below in the trusted build environment, supplying the keystore and its passwords from protected storage.
 
 | Variable | Value |

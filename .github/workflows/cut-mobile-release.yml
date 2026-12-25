@@ -1,0 +1,388 @@
+name: Cut mobile release
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to release
+        type: choice
+        options: [android, ios]
+        required: true
+      version:
+        description: Version such as v1.9.2 or v1.9.2-rc.1
+        type: string
+        required: true
+      dry-run:
+        description: Build and verify signatures without publishing
+        type: boolean
+        default: true
+
+permissions: {}
+concurrency:
+  group: mobile-release-${{ inputs.platform }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Check the mobile version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the version and build number
+        id: plan
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          VERSION: ${{ inputs.version }}
+        run: bash scripts/mobile-release-version.sh "$PLATFORM" "$VERSION" >> "$GITHUB_OUTPUT"
+
+  ios:
+    name: Archive the iOS apps
+    if: inputs.platform == 'ios'
+    needs: prepare
+    # Xcode 26 is this image's default, which the iOS 26 deployment target
+    # needs. Selecting an Xcode path by version breaks when the image moves.
+    runs-on: [self-hosted, macOS, ARM64, mini-2, release, coop]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Write the version into both applications
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          eval "$(scripts/release-version.sh "$VERSION")"
+          for spec in ios/CooperTheCop/project.yml ios/CooperWatch/project.yml; do
+            /usr/bin/sed -i '' \
+              -e "s/^\( *MARKETING_VERSION: \).*/\1$MARKETING_VERSION/" \
+              -e "s/^\( *CURRENT_PROJECT_VERSION: \).*/\1$CURRENT_PROJECT_VERSION/" \
+              "$spec"
+          done
+
+      - name: Install XcodeGen
+        env:
+          XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+        run: |
+          set -euo pipefail
+          curl -fsSL \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip \
+            -o "$RUNNER_TEMP/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/xcodegen.zip" "$RUNNER_TEMP/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the projects
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec ios/CooperTheCop/project.yml
+          xcodegen generate --spec ios/CooperWatch/project.yml
+
+      - name: Persistent Apple signing
+        id: signing
+        uses: TheOutdoorProgrammer/quill/apple-signing@3157e0821deb8d7667b0242d185ceadc5e480939
+        with:
+          p12-file-base64: ${{ secrets.APPSTORE_CERTIFICATES_FILE_BASE64 }}
+          p12-password: ${{ secrets.APPSTORE_CERTIFICATES_PASSWORD }}
+          issuer-id: ${{ secrets.ASC_ISSUER_ID }}
+          api-key-id: ${{ secrets.ASC_KEY_ID }}
+          api-private-key: ${{ secrets.ASC_KEY_P8 }}
+          bundle-identifiers: |
+            fish.nerdswhofish.coop.parent
+            fish.nerdswhofish.coop.child
+
+      - name: Archive and export both applications
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          # Never read the team from the Keychain: the certificate's team is not
+          # necessarily the active one, and the mismatch reports as
+          # "No Account for Team", which reads as Xcode being signed out.
+          DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          PROFILES: ${{ steps.signing.outputs.profiles }}
+          SIGNING_KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+          SIGNING_KEYCHAIN_PASSWORD: ${{ steps.signing.outputs.keychain-password }}
+        run: |
+          set -euo pipefail
+          eval "$(scripts/release-version.sh "$VERSION")"
+          security unlock-keychain -p "$SIGNING_KEYCHAIN_PASSWORD" "$SIGNING_KEYCHAIN"
+          security default-keychain -d user -s "$SIGNING_KEYCHAIN"
+
+          for app in CooperTheCop CooperWatch; do
+            case "$app" in
+              CooperTheCop) bundle_id=fish.nerdswhofish.coop.parent ;;
+              CooperWatch) bundle_id=fish.nerdswhofish.coop.child ;;
+            esac
+            profile_name="$(jq -er --arg bundle "$bundle_id" '.[$bundle].name' <<< "$PROFILES")"
+            profile_uuid="$(jq -er --arg bundle "$bundle_id" '.[$bundle].uuid' <<< "$PROFILES")"
+            signing_config="$RUNNER_TEMP/signing-$app.xcconfig"
+            {
+              echo "DEVELOPMENT_TEAM[sdk=iphoneos*] = $DEVELOPMENT_TEAM"
+              echo "CODE_SIGN_STYLE[sdk=iphoneos*] = Manual"
+              echo "CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution"
+              echo "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = $profile_name"
+            } > "$signing_config"
+
+            xcodebuild archive \
+              -project "ios/$app/$app.xcodeproj" \
+              -scheme "$app" \
+              -destination 'generic/platform=iOS' \
+              -archivePath "$RUNNER_TEMP/archives/$app.xcarchive" \
+              -xcconfig "$signing_config" \
+              -skipPackagePluginValidation -skipMacroValidation
+
+            cat > "$RUNNER_TEMP/ExportOptions-$app.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>method</key><string>release-testing</string>
+            <key>teamID</key><string>$DEVELOPMENT_TEAM</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict>
+              <key>$bundle_id</key><string>$profile_name</string>
+            </dict>
+            <key>destination</key><string>export</string>
+          </dict></plist>
+          PLIST
+
+            xcodebuild -exportArchive \
+              -archivePath "$RUNNER_TEMP/archives/$app.xcarchive" \
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-$app.plist" \
+              -exportPath "$RUNNER_TEMP/export/$app"
+
+            # Named exactly, because `fledge upload` opens the path it is given
+            # and does not expand a glob, whatever the archive came out called.
+            found=$(find "$RUNNER_TEMP/export/$app" -name '*.ipa' -maxdepth 1)
+            [ "$(printf '%s\n' "$found" | grep -c .)" -eq 1 ] || {
+              echo "expected exactly one archive for $app, got: $found" >&2
+              exit 1
+            }
+            mv "$found" "$RUNNER_TEMP/export/$app.ipa"
+
+            verify_dir="$RUNNER_TEMP/verify/$app"
+            ditto -x -k "$RUNNER_TEMP/export/$app.ipa" "$verify_dir"
+            payload_apps=("$verify_dir"/Payload/*.app)
+            [ "${#payload_apps[@]}" -eq 1 ]
+            test "$(plutil -extract CFBundleVersion raw -o - \
+              "${payload_apps[0]}/Info.plist")" = "$CURRENT_PROJECT_VERSION"
+            test "$(plutil -extract CFBundleShortVersionString raw -o - \
+              "${payload_apps[0]}/Info.plist")" = "$MARKETING_VERSION"
+            codesign --verify --deep --strict "${payload_apps[0]}"
+            codesign -d --entitlements :- "${payload_apps[0]}" \
+              > "$verify_dir/entitlements.plist" 2>/dev/null
+            security cms -D -i "${payload_apps[0]}/embedded.mobileprovision" \
+              > "$verify_dir/profile.plist"
+            test "$(plutil -extract aps-environment raw -o - \
+              "$verify_dir/entitlements.plist")" = production
+            test "$(plutil -extract UUID raw -o - \
+              "$verify_dir/profile.plist")" = "$profile_uuid"
+            test "$(plutil -extract Entitlements.application-identifier raw -o - \
+              "$verify_dir/profile.plist")" = "$DEVELOPMENT_TEAM.$bundle_id"
+            test "$(plutil -extract Entitlements.get-task-allow raw -o - \
+              "$verify_dir/profile.plist")" = false
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.dry-run != true
+        with:
+          name: ipas
+          path: ${{ runner.temp }}/export/*.ipa
+          if-no-files-found: error
+
+  publish-ios:
+    name: Publish iOS to Fledge
+    if: inputs.dry-run != true
+    needs: [prepare, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: ipas
+          path: ${{ runner.temp }}/export
+
+      - name: Check which Fledge apps still need this build
+        id: fledge
+        env:
+          FLEDGE_URL: ${{ secrets.FLEDGE_URL }}
+          BUILD: ${{ needs.prepare.outputs.build }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for app in parent child; do
+            response="$RUNNER_TEMP/fledge-$app.json"
+            endpoint="${FLEDGE_URL%/}/api/v1/apps/fish.nerdswhofish.coop.$app/latest?build=0"
+            status=$(printf 'url = "%s"\n' "$endpoint" |
+              curl --config - --silent --max-time 20 \
+                --output "$response" --write-out '%{http_code}')
+            case "$status" in
+              200) current=$(jq -er '.build | tostring | select(test("^[0-9]+$"))' "$response") ;;
+              404) current=0 ;;
+              *) echo "Fledge returned HTTP $status for $app" >&2; exit 1 ;;
+            esac
+            if (( current > BUILD )); then
+              echo "Fledge already has a newer $app build" >&2
+              exit 1
+            fi
+            if (( current < BUILD )); then
+              echo "$app=true" >> "$GITHUB_OUTPUT"
+            elif ! git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+              echo "Fledge already has build $BUILD for $app without the expected tag" >&2
+              exit 1
+            fi
+          done
+
+      - name: Reserve the signed apps' source tag
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            test "$(git rev-parse "$RELEASE_TAG^{commit}")" = "$GITHUB_SHA"
+          else
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -a "$RELEASE_TAG" "$GITHUB_SHA" -m "$RELEASE_TAG"
+            git push origin "refs/tags/$RELEASE_TAG"
+          fi
+
+      - name: Publish Cooper The Cop
+        if: steps.fledge.outputs.parent == 'true'
+        uses: TheOutdoorProgrammer/fledge/actions/publish@v1
+        with:
+          server: ${{ secrets.FLEDGE_URL }}
+          ipa: ${{ runner.temp }}/export/CooperTheCop.ipa
+          notes: ${{ needs.prepare.outputs.version }}
+          fail-on-development-signing: "true"
+          secure: "true"
+
+      - name: Publish Cooper Watch for iOS
+        if: steps.fledge.outputs.child == 'true'
+        uses: TheOutdoorProgrammer/fledge/actions/publish@v1
+        with:
+          server: ${{ secrets.FLEDGE_URL }}
+          ipa: ${{ runner.temp }}/export/CooperWatch.ipa
+          notes: ${{ needs.prepare.outputs.version }}
+          fail-on-development-signing: "true"
+          secure: "true"
+
+  android:
+    name: Build and sign the Android APK
+    if: inputs.platform == 'android'
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: android-release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build, test and sign
+        working-directory: android
+        env:
+          SIGNING: ${{ secrets.COOP_ANDROID_SIGNING }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COOP_ANDROID_VERSION_CODE: ${{ needs.prepare.outputs.build }}
+          SIGNER_SHA256: 99f62ba98d3312976e435b4f503548bcb2f2ea24363c0ca2e298e34d6dcd4b0a
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/coop-android.XXXXXXXX")
+          trap 'unlink "$signing_dir/coop.p12"; rmdir "$signing_dir"' EXIT
+          export COOP_ANDROID_KEYSTORE_FILE="$signing_dir/coop.p12"
+          jq -er '.keystoreBase64' <<< "$SIGNING" | base64 --decode > "$COOP_ANDROID_KEYSTORE_FILE"
+          COOP_ANDROID_KEY_ALIAS=$(jq -er '.alias' <<< "$SIGNING")
+          COOP_ANDROID_KEYSTORE_PASSWORD=$(jq -er '.password' <<< "$SIGNING")
+          export COOP_ANDROID_KEY_ALIAS COOP_ANDROID_KEYSTORE_PASSWORD
+          echo "::add-mask::$COOP_ANDROID_KEYSTORE_PASSWORD"
+          export COOP_ANDROID_KEY_PASSWORD="$COOP_ANDROID_KEYSTORE_PASSWORD"
+          export COOP_ANDROID_VERSION_NAME="${VERSION#v}"
+          unset SIGNING
+
+          sdkmanager --install 'platforms;android-36' 'build-tools;35.0.0'
+          ./gradlew --no-daemon --console=plain \
+            :app:testDebugUnitTest :app:lintDebug :app:stageRelease
+          unset COOP_ANDROID_KEYSTORE_PASSWORD COOP_ANDROID_KEY_PASSWORD
+
+          cd app/build/outputs/coop-release
+          apk="cooper-watch-$COOP_ANDROID_VERSION_CODE.apk"
+          test "$(jq -r .apkUrl latest.json)" = "$apk"
+          test "$(jq -r .versionCode latest.json)" = "$COOP_ANDROID_VERSION_CODE"
+          test "$(sha256sum "$apk" | cut -d ' ' -f 1)" = "$(jq -er .sha256 latest.json)"
+          test "$(wc -c < "$apk" | tr -d '[:space:]')" = "$(jq -er .size latest.json)"
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          certificate=$("$apksigner" verify --min-sdk-version 28 --print-certs "$apk" |
+            sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test "$certificate" = "$SIGNER_SHA256"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.dry-run != true
+        with:
+          name: cooper-watch-android
+          path: |
+            android/app/build/outputs/coop-release/*.apk
+            android/app/build/outputs/coop-release/latest.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-android:
+    name: Publish the Android APK
+    if: inputs.dry-run != true
+    needs: [prepare, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: cooper-watch-android
+
+      - name: Publish the versioned APK and checksum manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          APK: cooper-watch-${{ needs.prepare.outputs.build }}.apk
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ "$VERSION" == *-rc.* ]]; then flags+=(--prerelease); fi
+          assets=("$APK#Cooper Watch APK" "latest.json#APK checksums and metadata")
+          if existing=$(gh release view "$RELEASE_TAG" --json isDraft,targetCommitish); then
+            test "$(jq -r .targetCommitish <<< "$existing")" = "$GITHUB_SHA"
+            if [[ "$(jq -r .isDraft <<< "$existing")" == true ]]; then
+              gh release upload "$RELEASE_TAG" --clobber "${assets[@]}"
+              gh release edit "$RELEASE_TAG" --draft=false --latest=false
+            fi
+          else
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --latest=false \
+              --title "Cooper Watch for Android ${VERSION#v}" \
+              --notes "Signed APK for Android 9 and later." "${flags[@]}" "${assets[@]}"
+          fi

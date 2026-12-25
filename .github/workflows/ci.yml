@@ -43,6 +43,9 @@ jobs:
           go mod tidy
           git diff --exit-code go.mod go.sum
 
+      - name: Test release versioning
+        run: bash scripts/test-release-version.sh
+
       - name: Verify formatting
         run: |
           unformatted=$(gofmt -l .)

@@ -1,16 +1,25 @@
 # Releasing Coop
 
-Coop releases publish three static `coopd` archives, one multi-architecture OCI image, a packaged Helm chart, checksums, an SPDX SBOM, provenance attestations, and a keyless signature over the image digest.
+The server, Android app, and iOS apps can be released independently from `main`.
 
-## Create a release
+| Changes to ship | GitHub Actions workflow | Output |
+| --- | --- | --- |
+| Backend, browser app, or Helm chart | **Cut server release** | `v*` tag, Go archives, OCI image, and Helm chart |
+| Cooper Watch for Android | **Cut mobile release**, platform `android` | Signed APK and checksum manifest on an `android-v*` GitHub release |
+| Cooper The Cop or Cooper Watch for iOS | **Cut mobile release**, platform `ios` | Both signed iOS apps in Fledge and an `ios-v*` source tag |
 
-Run the complete test suite from a clean commit on `main`.
-Update `appVersion` and `version` in `deploy/helm/coop/Chart.yaml` to the release version and commit that change.
-Create and push an annotated semantic-version tag such as `v0.1.0`.
-Pushing the tag is the public release action and requires explicit approval.
+Dispatch the workflow from `main` with **Dry run** enabled to build and verify signatures without publishing. Disable **Dry run** to publish. Use both relevant workflows for a coordinated server and app change. Deploy the server first if the client requires a new API.
 
-The release workflow refuses non-semantic-version tags and publishes no `latest` image tag.
-Deployments should use the exact semantic version or, preferably, the immutable image digest written into the GitHub release notes.
+The server workflow uses Quill to select the next version and stamp the chart. Use the immutable image digest from the release for deployment. The mobile workflow takes an explicit version and converts it to an increasing native build number for the selected platform. For an iOS run interrupted after publishing the first app, re-run the same workflow run. It verifies the reserved tag and checks which app still needs uploading.
+
+To release just the Android app:
+
+```console
+gh workflow run cut-mobile-release.yml --ref main \
+  -f platform=android -f version=v1.9.2 -f dry-run=false
+```
+
+Select `platform=ios` with the same command to release the iOS apps. Append `-rc.1` to a mobile version to produce a release candidate. Android assets can be installed from GitHub with a browser. Self-hosted automatic Android updates use the [separate direct HTTPS manifest](../android/README.md#publish-and-configure-updates).
 
 ## Verify a release
 
@@ -30,7 +39,7 @@ Verify the container signature with the release workflow identity:
 
 ```console
 cosign verify \
-  --certificate-identity-regexp 'https://github.com/NerdsWhoFish/coop/.github/workflows/release.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+' \
+  --certificate-identity 'https://github.com/NerdsWhoFish/coop/.github/workflows/cut-release.yml@refs/heads/main' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   ghcr.io/nerdswhofish/coop@sha256:REPLACE_ME
 ```

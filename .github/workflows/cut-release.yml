@@ -1,7 +1,4 @@
-name: Cut release
-
-# The only way to cut a release. iOS archives on macOS, the image builds on
-# Linux, and the tag is cut last so a signing failure never burns a version.
+name: Cut server release
 
 on:
   workflow_dispatch:
@@ -17,15 +14,19 @@ on:
         default: patch
         options: [patch, minor, major]
       dry-run:
-        description: Build and sign everything, publish nothing
+        description: Build and verify without publishing
         type: boolean
         default: true
 
 permissions: {}
+concurrency:
+  group: server-release
+  cancel-in-progress: false
 
 jobs:
   prepare:
-    name: Pick the version
+    name: Pick the server version
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -35,8 +36,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # Quill reads the tag list to work out the next version, and the
-          # default shallow checkout carries no tags at all.
           fetch-depth: 0
 
       - name: Plan the version
@@ -48,195 +47,31 @@ jobs:
           dry-run: true
           publish: none
 
-      - name: Write the version everywhere and commit it
+      - name: Stamp the Helm chart
         id: commit
         env:
           VERSION: ${{ steps.plan.outputs.version }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
           set -euo pipefail
-          eval "$(scripts/release-version.sh "$VERSION")"
-          echo "Cutting $VERSION as $MARKETING_VERSION ($CURRENT_PROJECT_VERSION)"
-
+          # Flux reads the chart at the tag, so the version belongs in source.
+          chart_version="${VERSION#v}"
           sed -i \
-            -e "s/^version: .*/version: $MARKETING_VERSION/" \
-            -e "s/^appVersion: .*/appVersion: \"$MARKETING_VERSION\"/" \
+            -e "s/^version: .*/version: $chart_version/" \
+            -e "s/^appVersion: .*/appVersion: \"$chart_version\"/" \
             deploy/helm/coop/Chart.yaml
-
-          for spec in ios/CooperTheCop/project.yml ios/CooperWatch/project.yml; do
-            sed -i \
-              -e "s/^\( *MARKETING_VERSION: \).*/\1$MARKETING_VERSION/" \
-              -e "s/^\( *CURRENT_PROJECT_VERSION: \).*/\1$CURRENT_PROJECT_VERSION/" \
-              "$spec"
-          done
-
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add deploy/helm/coop/Chart.yaml ios/CooperTheCop/project.yml \
-            ios/CooperWatch/project.yml
-          # Flux reports the chart version from the tagged commit, so the bump
-          # has to be in the commit the tag points at. It may already be there,
-          # from a prepared version or a re-run, and that is not a failure.
-          if git diff --cached --quiet; then
-            echo "Already at $VERSION; nothing to prepare."
-          elif [ "$DRY_RUN" = "true" ]; then
-            echo "Dry run; leaving the version uncommitted."
-          else
+          git add deploy/helm/coop/Chart.yaml
+          if [ "$DRY_RUN" != true ] && ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m "chore(release): prepare $VERSION"
             git push
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  apps:
-    name: Archive the applications
-    needs: prepare
-    # Xcode 26 is this image's default, which the iOS 26 deployment target
-    # needs. Selecting an Xcode path by version breaks when the image moves.
-    runs-on: [self-hosted, macOS, ARM64, mini-2, release, coop]
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-
-      - name: Write the version into both applications
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          eval "$(scripts/release-version.sh "$VERSION")"
-          for spec in ios/CooperTheCop/project.yml ios/CooperWatch/project.yml; do
-            /usr/bin/sed -i '' \
-              -e "s/^\( *MARKETING_VERSION: \).*/\1$MARKETING_VERSION/" \
-              -e "s/^\( *CURRENT_PROJECT_VERSION: \).*/\1$CURRENT_PROJECT_VERSION/" \
-              "$spec"
-          done
-
-      - name: Install XcodeGen
-        env:
-          XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
-        run: |
-          set -euo pipefail
-          curl -fsSL \
-            https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip \
-            -o "$RUNNER_TEMP/xcodegen.zip"
-          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
-          ditto -x -k "$RUNNER_TEMP/xcodegen.zip" "$RUNNER_TEMP/xcodegen"
-          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-
-      - name: Generate the projects
-        run: |
-          set -euo pipefail
-          xcodegen generate --spec ios/CooperTheCop/project.yml
-          xcodegen generate --spec ios/CooperWatch/project.yml
-
-      - name: Persistent Apple signing
-        id: signing
-        uses: TheOutdoorProgrammer/quill/apple-signing@3157e0821deb8d7667b0242d185ceadc5e480939
-        with:
-          p12-file-base64: ${{ secrets.APPSTORE_CERTIFICATES_FILE_BASE64 }}
-          p12-password: ${{ secrets.APPSTORE_CERTIFICATES_PASSWORD }}
-          issuer-id: ${{ secrets.ASC_ISSUER_ID }}
-          api-key-id: ${{ secrets.ASC_KEY_ID }}
-          api-private-key: ${{ secrets.ASC_KEY_P8 }}
-          bundle-identifiers: |
-            fish.nerdswhofish.coop.parent
-            fish.nerdswhofish.coop.child
-
-      - name: Archive and export both applications
-        env:
-          # Never read the team from the Keychain: the certificate's team is not
-          # necessarily the active one, and the mismatch reports as
-          # "No Account for Team", which reads as Xcode being signed out.
-          DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
-          PROFILES: ${{ steps.signing.outputs.profiles }}
-          SIGNING_KEYCHAIN: ${{ steps.signing.outputs.keychain }}
-          SIGNING_KEYCHAIN_PASSWORD: ${{ steps.signing.outputs.keychain-password }}
-        run: |
-          set -euo pipefail
-          security unlock-keychain -p "$SIGNING_KEYCHAIN_PASSWORD" "$SIGNING_KEYCHAIN"
-          security default-keychain -d user -s "$SIGNING_KEYCHAIN"
-
-          for app in CooperTheCop CooperWatch; do
-            case "$app" in
-              CooperTheCop) bundle_id=fish.nerdswhofish.coop.parent ;;
-              CooperWatch) bundle_id=fish.nerdswhofish.coop.child ;;
-            esac
-            profile_name="$(jq -er --arg bundle "$bundle_id" '.[$bundle].name' <<< "$PROFILES")"
-            profile_uuid="$(jq -er --arg bundle "$bundle_id" '.[$bundle].uuid' <<< "$PROFILES")"
-            signing_config="$RUNNER_TEMP/signing-$app.xcconfig"
-            {
-              echo "DEVELOPMENT_TEAM[sdk=iphoneos*] = $DEVELOPMENT_TEAM"
-              echo "CODE_SIGN_STYLE[sdk=iphoneos*] = Manual"
-              echo "CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution"
-              echo "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = $profile_name"
-            } > "$signing_config"
-
-            xcodebuild archive \
-              -project "ios/$app/$app.xcodeproj" \
-              -scheme "$app" \
-              -destination 'generic/platform=iOS' \
-              -archivePath "$RUNNER_TEMP/archives/$app.xcarchive" \
-              -xcconfig "$signing_config" \
-              -skipPackagePluginValidation -skipMacroValidation
-
-            cat > "$RUNNER_TEMP/ExportOptions-$app.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <plist version="1.0"><dict>
-            <key>method</key><string>release-testing</string>
-            <key>teamID</key><string>$DEVELOPMENT_TEAM</string>
-            <key>signingStyle</key><string>manual</string>
-            <key>signingCertificate</key><string>Apple Distribution</string>
-            <key>provisioningProfiles</key><dict>
-              <key>$bundle_id</key><string>$profile_name</string>
-            </dict>
-            <key>destination</key><string>export</string>
-          </dict></plist>
-          PLIST
-
-            xcodebuild -exportArchive \
-              -archivePath "$RUNNER_TEMP/archives/$app.xcarchive" \
-              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-$app.plist" \
-              -exportPath "$RUNNER_TEMP/export/$app"
-
-            # Named exactly, because `fledge upload` opens the path it is given
-            # and does not expand a glob, whatever the archive came out called.
-            found=$(find "$RUNNER_TEMP/export/$app" -name '*.ipa' -maxdepth 1)
-            [ "$(printf '%s\n' "$found" | grep -c .)" -eq 1 ] || {
-              echo "expected exactly one archive for $app, got: $found" >&2
-              exit 1
-            }
-            mv "$found" "$RUNNER_TEMP/export/$app.ipa"
-
-            verify_dir="$RUNNER_TEMP/verify/$app"
-            ditto -x -k "$RUNNER_TEMP/export/$app.ipa" "$verify_dir"
-            payload_apps=("$verify_dir"/Payload/*.app)
-            [ "${#payload_apps[@]}" -eq 1 ]
-            codesign --verify --deep --strict "${payload_apps[0]}"
-            codesign -d --entitlements :- "${payload_apps[0]}" \
-              > "$verify_dir/entitlements.plist" 2>/dev/null
-            security cms -D -i "${payload_apps[0]}/embedded.mobileprovision" \
-              > "$verify_dir/profile.plist"
-            test "$(plutil -extract aps-environment raw -o - \
-              "$verify_dir/entitlements.plist")" = production
-            test "$(plutil -extract UUID raw -o - \
-              "$verify_dir/profile.plist")" = "$profile_uuid"
-            test "$(plutil -extract Entitlements.application-identifier raw -o - \
-              "$verify_dir/profile.plist")" = "$DEVELOPMENT_TEAM.$bundle_id"
-            test "$(plutil -extract Entitlements.get-task-allow raw -o - \
-              "$verify_dir/profile.plist")" = false
-          done
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ipas
-          path: ${{ runner.temp }}/export/*.ipa
-          if-no-files-found: error
-
   publish:
-    name: Tag and publish
-    needs: [prepare, apps]
+    name: Build and publish the Coop server
+    needs: prepare
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -259,14 +94,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # GoReleaser shells out to syft for the archive bill of materials and
-      # does not install it.
       - uses: anchore/sbom-action/download-syft@v0
-
-      - uses: actions/download-artifact@v5
-        with:
-          name: ipas
-          path: ${{ runner.temp }}/export
 
       - name: Package the Helm chart
         env:
@@ -277,35 +105,16 @@ jobs:
           helm package deploy/helm/coop --destination dist \
             --app-version "${VERSION#v}" --version "${VERSION#v}"
 
-      - name: Tag and publish everything
+      - name: Tag and publish the server
         uses: TheOutdoorProgrammer/quill@v1
         with:
           bump: ${{ inputs.bump }}
           scope: ${{ inputs.scope }}
           dry-run: ${{ inputs.dry-run }}
-          publish: goreleaser, fledge, docker
+          publish: goreleaser, docker
           docker-file: deploy/Dockerfile
           docker-sbom: "true"
           docker-provenance: mode=max
           docker-sign: "true"
           docker-attest: "true"
           attest-paths: dist/*
-          fledge-server: ${{ secrets.FLEDGE_URL }}
-          # Passed rather than left to fledge.yaml so quill checks the archive
-          # exists before cutting a tag. A path it never sees fails after the
-          # tag, and a burnt version number does not come back.
-          fledge-ipa: ${{ runner.temp }}/export/CooperTheCop.ipa
-          fledge-fail-on-development-signing: "true"
-          fledge-secure: "true"
-
-      # Fledge takes exactly one archive per publish, so the second application
-      # goes straight to it rather than through quill.
-      - name: Publish the child application
-        if: inputs.dry-run != true
-        uses: TheOutdoorProgrammer/fledge/actions/publish@v1
-        with:
-          server: ${{ secrets.FLEDGE_URL }}
-          ipa: ${{ runner.temp }}/export/CooperWatch.ipa
-          notes: ${{ needs.prepare.outputs.version }}
-          fail-on-development-signing: "true"
-          secure: "true"
