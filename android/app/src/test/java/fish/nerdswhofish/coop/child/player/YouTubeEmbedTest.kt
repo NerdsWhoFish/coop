@@ -46,6 +46,18 @@ class YouTubeEmbedTest {
     }
 
     @Test
+    fun keepsYouTubeFailureReasonsSeparateFromNetworkAndPlaybackStates() {
+        assertEquals(PlaybackState.PLAYER_IDENTITY_ERROR, PlaybackState.fromWebStatus("\"YOUTUBE_ERROR:153\""))
+        assertEquals(PlaybackState.VIDEO_UNAVAILABLE, PlaybackState.fromWebStatus("\"YOUTUBE_ERROR:150\""))
+        assertEquals(PlaybackState.UNSUPPORTED_MEDIA, PlaybackState.fromWebStatus("\"YOUTUBE_ERROR:5\""))
+        assertEquals(PlaybackState.ERROR, PlaybackState.fromWebStatus("\"YOUTUBE_ERROR:999\""))
+        assertEquals(PlaybackState.PLAYING, PlaybackState.fromWebStatus("\"PLAYING\""))
+        assertEquals(null, PlaybackState.fromWebStatus("null"))
+        assertTrue(PlaybackState.NETWORK_ERROR.failed)
+        assertFalse(PlaybackState.PLAYING.failed)
+    }
+
+    @Test
     fun loopingUsesOnlyTheAlreadyAuthorizedVideo() {
         val short = YouTubeEmbed.forApp("Abcdef12_-X", "fish.nerdswhofish.coop.child", loop = true)
         val destination = URI(short.url)

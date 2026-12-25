@@ -27,6 +27,7 @@ internal class YouTubeEmbed private constructor(val videoId: String, val origin:
           body { display: flex; flex-direction: column; }
           iframe { flex: 1; min-height: 200px; width: 100%; border: 0; }
           button { flex: 0 0 44px; color: white; background: #262626; border: 0; font: 600 16px sans-serif; }
+          @media (max-height: 243px) { #sound { display: none; } }
         </style>
         </head>
         <body>
@@ -42,6 +43,8 @@ internal class YouTubeEmbed private constructor(val videoId: String, val origin:
           // YouTube's embed calls queueMicrotask even in the script it serves to older WebViews.
           const supported = typeof window.queueMicrotask === 'function';
           let ready = false;
+          let failed = false;
+          let hasPlayed = false;
           let subscriptionsSent = false;
           let state = -1;
           let reported = supported ? 'LOADING' : 'UPDATE_REQUIRED';
@@ -65,7 +68,8 @@ internal class YouTubeEmbed private constructor(val videoId: String, val origin:
             if (reported === 'LOADING') reported = 'READY';
           };
           const tryMutedAutoplay = () => {
-            if (!active || !ready || mutedForAutoplay || (state !== -1 && state !== 5)) return;
+            if (!active || !ready || failed || hasPlayed || mutedForAutoplay ||
+                (state !== -1 && state !== 2 && state !== 5)) return;
             mutedForAutoplay = true;
             command('mute');
             command('playVideo');
@@ -80,21 +84,26 @@ internal class YouTubeEmbed private constructor(val videoId: String, val origin:
             if (![0, 1, 2, 3, 5, -1].includes(next)) return;
             state = next;
             if (next === 0) reported = 'ENDED';
-            if (next === 1) reported = 'PLAYING';
+            if (next === 1) {
+              hasPlayed = true;
+              clearTimeout(fallbackTimer);
+              reported = 'PLAYING';
+            }
             if (next === 2) reported = 'PAUSED';
             if (!active && next === 1) command('pauseVideo');
           };
-          const fail = removeFrame => {
+          const fail = (reason, removeFrame = false) => {
             clearTimeout(fallbackTimer);
             clearInterval(handshake);
-            reported = 'ERROR';
+            failed = true;
+            reported = reason;
             sound.hidden = true;
             if (removeFrame) frame.remove();
           };
 
           const syncActivity = () => {
             const next = nativeActive && document.visibilityState !== 'hidden';
-            if (!supported || next === active || reported === 'ERROR') return;
+            if (!supported || next === active || failed) return;
             active = next;
             if (!active) {
               clearTimeout(fallbackTimer);
@@ -124,13 +133,13 @@ internal class YouTubeEmbed private constructor(val videoId: String, val origin:
           });
           window.addEventListener('message', event => {
             if (event.origin !== playerOrigin || event.source !== frame.contentWindow ||
-                reported === 'ERROR') return;
+                failed) return;
             let data;
             try { data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data; }
             catch (_) { return; }
             if (!data) return;
             if (data.event === 'onError') {
-              fail(false);
+              fail(Number.isInteger(data.info) ? 'YOUTUBE_ERROR:' + data.info : 'ERROR');
               return;
             }
             if (data.event === 'onReady' || data.event === 'initialDelivery') {
@@ -155,7 +164,7 @@ internal class YouTubeEmbed private constructor(val videoId: String, val origin:
               if (currentVideo && currentVideo !== '$videoId') {
                 // Related videos can change inside the iframe without a WebView navigation.
                 command('stopVideo');
-                fail(true);
+                fail('ERROR', true);
                 return;
               }
               stateChanged(info.playerState);

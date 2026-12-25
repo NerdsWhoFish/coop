@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Notifications
@@ -41,6 +43,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,10 +62,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 
-private enum class HomeSection(val title: String) {
-    RECOMMENDATIONS("Recommendations"),
-    SUBSCRIPTIONS("Subscriptions"),
-    DISCOVER("Discover"),
+private enum class HomeSection(val title: String, val compactTitle: String = title) {
+    RECOMMENDATIONS("Recommendations", "For you"),
+    SUBSCRIPTIONS("Subscriptions", "Subs"),
+    DISCOVER("Discover", "Explore"),
 }
 
 @Composable
@@ -148,20 +153,25 @@ internal fun HomeScreen(
     WatchPane(maxWidth = 1080.dp) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
+            val compact = maxWidth < 360.dp
             WatchRefresh(refreshing = fetching && !empty, onRefresh = shuffle) {
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = if (wide) 24.dp else 16.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (wide) 24.dp else 16.dp),
+                    contentPadding = PaddingValues(
+                        horizontal = if (compact) 10.dp else if (wide) 24.dp else 16.dp,
+                        vertical = if (compact) 8.dp else 18.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else if (wide) 24.dp else 16.dp),
                 ) {
-                    item { HomeToolbar(repository, session, onRequests, onNotice) }
+                    item { HomeToolbar(repository, session, onRequests, onNotice, compact) }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "Hey, ${session.profile.name}!",
                                 modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.displaySmall,
+                                style = if (compact) MaterialTheme.typography.headlineSmall
+                                else MaterialTheme.typography.displaySmall,
                             )
                             IconButton(onClick = shuffle, enabled = !fetching) {
                                 Icon(Icons.Filled.Shuffle, "Shuffle recommendations", tint = WatchCyan)
@@ -248,12 +258,14 @@ private fun HomeToolbar(
     session: ChildSession,
     onRequests: () -> Unit,
     onNotice: (String) -> Unit,
+    compact: Boolean,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        WatchBrand(Modifier.size(43.dp))
+        WatchBrand(Modifier.size(if (compact) 32.dp else 43.dp))
         Text(
-            "Cooper Watch",
-            modifier = Modifier.weight(1f).padding(start = 10.dp),
+            if (compact) "Cooper" else "Cooper Watch",
+            modifier = Modifier.weight(1f).padding(start = 8.dp)
+                .clearAndSetSemantics { contentDescription = "Cooper Watch" },
             style = MaterialTheme.typography.titleMedium,
             color = WatchText,
             maxLines = 1,
@@ -287,15 +299,29 @@ private fun LazyListScope.homeVideoList(
 
 @Composable
 private fun HomeSectionPicker(selected: HomeSection, onSelected: (HomeSection) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        HomeSection.entries.forEachIndexed { index, section ->
-            SegmentedButton(
-                selected = selected == section,
-                onClick = { onSelected(section) },
-                shape = SegmentedButtonDefaults.itemShape(index, HomeSection.entries.size),
-                icon = {},
-            ) {
-                Text(section.title, style = MaterialTheme.typography.labelMedium, maxLines = 2)
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 400.dp * fontScale
+        val row = Modifier.fillMaxWidth().then(
+            if (maxWidth < 208.dp * fontScale) Modifier.horizontalScroll(rememberScrollState())
+            else Modifier,
+        )
+        SingleChoiceSegmentedButtonRow(row) {
+            HomeSection.entries.forEachIndexed { index, section ->
+                SegmentedButton(
+                    selected = selected == section,
+                    onClick = { onSelected(section) },
+                    shape = SegmentedButtonDefaults.itemShape(index, HomeSection.entries.size),
+                    icon = {},
+                ) {
+                    Text(
+                        if (compact) section.compactTitle else section.title,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = section.title },
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }

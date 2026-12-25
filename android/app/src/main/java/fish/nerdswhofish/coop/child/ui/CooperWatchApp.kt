@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
@@ -42,7 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -117,10 +122,10 @@ fun CooperWatchApp() {
     }
 }
 
-private enum class ChildTab(val label: String, val icon: ImageVector) {
+private enum class ChildTab(val label: String, val icon: ImageVector, val compactLabel: String = label) {
     HOME("Home", Icons.Filled.Home),
     SHORTS("Shorts", Icons.Filled.Bolt),
-    SUBSCRIPTIONS("Subscriptions", Icons.Filled.Subscriptions),
+    SUBSCRIPTIONS("Subscriptions", Icons.Filled.Subscriptions, "Subs"),
     SEARCH("Search", Icons.Filled.Search),
 }
 
@@ -171,7 +176,8 @@ private fun ChildLibrary(repository: ChildRepository, session: ChildSession) {
         requestRevision += 1
         changed()
     }
-    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    val configuration = LocalConfiguration.current
+    val tablet = configuration.smallestScreenWidthDp >= 600
     val portrait = route is ChildRoute.Short || tab == ChildTab.SHORTS && route == null ||
         !tablet && route !is ChildRoute.Watch
     WatchOrientation(portrait)
@@ -253,13 +259,27 @@ private fun ChildLibrary(repository: ChildRepository, session: ChildSession) {
             }
         }
         if (route == null) {
-            NavigationBar(containerColor = WatchPanel, windowInsets = WindowInsets(0, 0, 0, 0)) {
+            val fontScale = LocalDensity.current.fontScale
+            val compact = configuration.screenWidthDp < 360 * fontScale
+            NavigationBar(
+                modifier = if (compact && fontScale <= 1f) Modifier.height(64.dp) else Modifier,
+                containerColor = WatchPanel,
+                windowInsets = WindowInsets(0, 0, 0, 0),
+            ) {
                 ChildTab.entries.filter { it != ChildTab.SHORTS || profile.shortsEnabled }.forEach { destination ->
                     NavigationBarItem(
                         selected = tab == destination,
                         onClick = { tab = destination },
                         icon = { Icon(destination.icon, contentDescription = null) },
-                        label = { Text(destination.label, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        label = {
+                            Text(
+                                if (compact) destination.compactLabel else destination.label,
+                                modifier = Modifier.clearAndSetSemantics { contentDescription = destination.label },
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                 }
             }

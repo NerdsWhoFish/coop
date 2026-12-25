@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -83,38 +84,43 @@ internal fun PairingScreen(
     }
     val scan = rememberCoopQrScanner(onCode = { scannedLink = it })
     val canSend = server.isNotBlank() && code.isNotBlank() && !busy
+    val compact = LocalConfiguration.current.screenWidthDp < 360
 
     Box(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp),
+            Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(
+                horizontal = if (compact) 12.dp else 24.dp,
+                vertical = if (compact) 12.dp else 26.dp,
+            ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 22.dp),
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 14.dp),
             ) {
-                WatchBrand(Modifier.size(92.dp))
+                WatchBrand(Modifier.size(if (compact) 42.dp else 92.dp))
                 Text(
                     "Cooper Watch",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = if (compact) MaterialTheme.typography.headlineSmall
+                    else MaterialTheme.typography.displaySmall,
                     color = WatchText,
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    "Ask a grown-up for the QR code or pairing code in Cooper The Cop.",
-                    style = MaterialTheme.typography.bodyLarge,
+                    "Ask a grown-up for a pairing code in Cooper The Cop.",
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                     color = WatchMuted,
                     textAlign = TextAlign.Center,
                 )
             }
             Surface(shape = WatchCardShape, color = WatchPanel) {
                 Column(
-                    Modifier.fillMaxWidth().padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    Modifier.fillMaxWidth().padding(if (compact) 10.dp else 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp),
                 ) {
                     Button(
                         onClick = scan,

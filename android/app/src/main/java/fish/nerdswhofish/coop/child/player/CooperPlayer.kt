@@ -28,9 +28,29 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.net.URI
 
 enum class PlaybackState {
-    LOADING, READY, PLAYING, PAUSED, ENDED, ERROR, UPDATE_REQUIRED;
+    LOADING, READY, PLAYING, PAUSED, ENDED,
+    ERROR, NETWORK_ERROR, PLAYER_IDENTITY_ERROR, VIDEO_UNAVAILABLE, UNSUPPORTED_MEDIA, UPDATE_REQUIRED;
 
-    val failed: Boolean get() = this == ERROR || this == UPDATE_REQUIRED
+    val failed: Boolean get() = when (this) {
+        LOADING, READY, PLAYING, PAUSED, ENDED -> false
+        else -> true
+    }
+
+    companion object {
+        internal fun fromWebStatus(result: String): PlaybackState? {
+            if (result.firstOrNull() != '"' || result.lastOrNull() != '"') return null
+            val status = result.removeSurrounding("\"")
+            if (status.startsWith("YOUTUBE_ERROR:")) {
+                return when (status.substringAfter(':').toIntOrNull()) {
+                    5 -> UNSUPPORTED_MEDIA
+                    100, 101, 150 -> VIDEO_UNAVAILABLE
+                    153 -> PLAYER_IDENTITY_ERROR
+                    else -> ERROR
+                }
+            }
+            return entries.firstOrNull { it.name == status }
+        }
+    }
 }
 
 @Composable
@@ -142,10 +162,11 @@ private class CooperPlayerView(
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                val failedEmbed = parseUri(request.url.toString())
-                    ?.takeIf { it.scheme == "https" }
-                    ?.let(embed::allowsSubframe) == true
-                if (request.isForMainFrame || failedEmbed) publish(PlaybackState.ERROR)
+                if (isPlayerDocument(request)) publish(PlaybackState.NETWORK_ERROR)
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                if (isPlayerDocument(request)) publish(PlaybackState.NETWORK_ERROR)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -232,18 +253,14 @@ private class CooperPlayerView(
 
     private fun reportPolledState(result: String) {
         if (!foreground || released || webView.url != wrapperUrl) return
-        val next = PlaybackState.entries.firstOrNull { result == "\"${it.name}\"" }
+        val next = PlaybackState.fromWebStatus(result)
         if (next != null && next != PlaybackState.LOADING) publish(next)
     }
 
     private fun publish(next: PlaybackState) {
         if (released || state == next || state.failed) return
         state = next
-        when (next) {
-            PlaybackState.ERROR -> Log.w(LogTag, "operation=embed_playback outcome=failed")
-            PlaybackState.UPDATE_REQUIRED -> Log.w(LogTag, "operation=embed_playback outcome=unsupported_webview")
-            else -> Unit
-        }
+        if (next.failed) Log.w(LogTag, "operation=embed_playback outcome=${next.name}")
         reportState(next)
     }
 
@@ -256,6 +273,11 @@ private class CooperPlayerView(
     }
 
     private fun parseUri(value: String): URI? = runCatching { URI(value) }.getOrNull()
+
+    private fun isPlayerDocument(request: WebResourceRequest): Boolean =
+        request.isForMainFrame || parseUri(request.url.toString())
+            ?.takeIf { it.scheme == "https" }
+            ?.let(embed::allowsSubframe) == true
 
     companion object {
         private const val LogTag = "CooperPlayer"

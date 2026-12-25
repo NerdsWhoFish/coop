@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Fullscreen
@@ -109,7 +111,9 @@ internal fun WatchScreen(
             }
         } else {
             val availableHeight = (maxHeight - toolbarSize).coerceAtLeast(0.dp)
-            val inlineWidth = if (landscape) (maxWidth * 0.55f).coerceAtMost(690.dp) else maxWidth.coerceAtMost(690.dp)
+            val inlineWidth = if (landscape) {
+                (maxWidth * 0.55f).coerceIn(200.dp.coerceAtMost(maxWidth), 690.dp)
+            } else maxWidth.coerceAtMost(690.dp)
             val inlineHeight = (inlineWidth * 9 / 16).coerceAtLeast(200.dp).coerceAtMost(availableHeight)
             val playerModifier = when {
                 fullscreen && landscape -> Modifier.align(Alignment.TopStart)
@@ -154,7 +158,7 @@ internal fun WatchScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = WatchCyan)
                 }
                 Text(
-                    page?.video?.title ?: "Watch",
+                    "Watch",
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -230,15 +234,26 @@ internal fun PlayerSurface(
             )
         } else if (playerState == PlaybackState.UPDATE_REQUIRED) {
             StatusPanel(
-                "This device needs a browser update",
-                "Ask a grown-up to update Android System WebView and Chrome in Google Play, then reopen Cooper Watch.",
+                "Browser update needed",
+                "Update Android System WebView and Chrome in Google Play, then reopen Cooper Watch.",
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                compact = true,
             )
         } else if (playerFailed) {
+            val detail = when (playerState) {
+                PlaybackState.NETWORK_ERROR -> "This device couldn’t reach YouTube’s player. Check Wi-Fi or ask a grown-up to check the network filter."
+                PlaybackState.PLAYER_IDENTITY_ERROR -> "YouTube rejected the player configuration (153)."
+                PlaybackState.VIDEO_UNAVAILABLE -> "YouTube doesn’t allow this video to play here. Try another video."
+                PlaybackState.UNSUPPORTED_MEDIA -> "This device’s browser couldn’t play the video (5). Check for a WebView update."
+                else -> "Try again or choose another video."
+            }
             StatusPanel(
                 "Couldn't play this video",
-                "Check your connection or pick something else to watch.",
-                action = "Try again",
+                detail,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                action = "Try again".takeUnless { playerState == PlaybackState.VIDEO_UNAVAILABLE },
                 onAction = { playerState = PlaybackState.LOADING },
+                compact = true,
             )
         } else {
             CooperPlayer(

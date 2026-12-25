@@ -142,13 +142,21 @@ internal fun StatusPanel(
     modifier: Modifier = Modifier,
     action: String? = null,
     onAction: () -> Unit = {},
+    compact: Boolean = false,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
+        modifier.fillMaxWidth().padding(
+            horizontal = if (compact) 12.dp else 24.dp,
+            vertical = if (compact) 8.dp else 28.dp,
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp, Alignment.CenterVertically),
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(
+            title,
+            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+        )
         Text(detail, color = WatchMuted, textAlign = TextAlign.Center)
         if (action != null) Button(onClick = onAction) { Text(action) }
     }
