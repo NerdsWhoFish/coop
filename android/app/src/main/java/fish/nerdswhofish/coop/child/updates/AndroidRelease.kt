@@ -3,6 +3,7 @@ package fish.nerdswhofish.coop.child.updates
 import fish.nerdswhofish.coop.child.BuildConfig
 import fish.nerdswhofish.coop.child.data.ServerAddress
 import fish.nerdswhofish.coop.child.data.childJson
+import fish.nerdswhofish.coop.child.data.newChildTraceparent
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URI
@@ -19,6 +20,7 @@ internal class AndroidRelease(
     val apk: URI,
     val sha256: String,
     val size: Long,
+    val githubAsset: Boolean = false,
 ) {
     companion object {
         const val MAX_APK_BYTES = 256L * 1024 * 1024
@@ -74,14 +76,18 @@ private class AndroidUpdates(val manifestUrl: String)
 
 internal class AndroidReleaseClient(
     private val installed: Int = BuildConfig.VERSION_CODE,
-    private val read: suspend (URI) -> String? = { fetchJson(it) },
+    private val github: GitHubAndroidUpdates? = null,
+    private val read: suspend (URI, Boolean) -> String? = { uri, firstParty ->
+        fetchUpdateJson(uri, traceparent = if (firstParty) newChildTraceparent() else null)
+    },
 ) {
-    suspend fun required(server: ServerAddress): AndroidRelease? {
+    suspend fun required(server: ServerAddress, refreshGitHub: Boolean = false): AndroidRelease? {
         return try {
-            val setup = read(URI("${server.apiBase}/setup")) ?: return null
-            val manifest = httpsUri(childJson.decodeFromString<ServerSetup>(setup).androidUpdates?.manifestUrl)
-                ?: return null
-            val body = read(manifest) ?: return null
+            val setup = read(URI("${server.apiBase}/setup"), true) ?: return null
+            val configured = childJson.decodeFromString<ServerSetup>(setup).androidUpdates
+                ?: return github?.required(refreshGitHub)
+            val manifest = httpsUri(configured.manifestUrl) ?: return null
+            val body = read(manifest, false) ?: return null
             AndroidRelease.required(manifest, body, installed)
         } catch (_: IOException) {
             null
@@ -106,7 +112,11 @@ private fun httpsUri(value: String?): URI? {
     }
 }
 
-private suspend fun fetchJson(uri: URI): String? = withContext(Dispatchers.IO) {
+internal suspend fun fetchUpdateJson(
+    uri: URI,
+    maximumBytes: Int = 65_536,
+    traceparent: String? = null,
+): String? = withContext(Dispatchers.IO) {
     val connection = uri.toURL().openConnection() as HttpsURLConnection
     try {
         connection.instanceFollowRedirects = false
@@ -114,6 +124,7 @@ private suspend fun fetchJson(uri: URI): String? = withContext(Dispatchers.IO) {
         connection.connectTimeout = 4_000
         connection.readTimeout = 4_000
         connection.setRequestProperty("Accept", "application/json")
+        if (traceparent != null) connection.setRequestProperty("traceparent", traceparent)
         if (connection.responseCode != 200) return@withContext null
         connection.inputStream.use { input ->
             val body = ByteArrayOutputStream()
@@ -121,7 +132,7 @@ private suspend fun fetchJson(uri: URI): String? = withContext(Dispatchers.IO) {
             while (true) {
                 val count = input.read(buffer)
                 if (count == -1) break
-                if (body.size() + count > 65_536) return@withContext null
+                if (body.size() + count > maximumBytes) return@withContext null
                 body.write(buffer, 0, count)
             }
             body.toString(Charsets.UTF_8.name())

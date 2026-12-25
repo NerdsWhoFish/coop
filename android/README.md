@@ -51,13 +51,21 @@ From the `android` directory, stage and verify the release.
 
 Compare the reported signer fingerprint with the current signed release or the recorded release certificate for the first build. Keep the keystore available for future updates. The first signed release must be installed directly. To switch from a debug build signed with a different certificate, remove the debug build and pair the signed app again. [Android APK signature verification](https://developer.android.com/tools/apksigner).
 
-## Publish and configure updates
+## App updates from GitHub
 
-1. Upload the `cooper-watch-<versionCode>.apk` named in the manifest to the HTTPS release origin. Keep versioned APKs immutable. Verify the uploaded file's size, SHA-256 and signature.
-2. Replace `latest.json` only after the APK is reachable. Keep it in the same directory as the APK, which the generated manifest references by relative name. Both URLs must serve direct HTTPS responses without redirects and be reachable from the child's device without credentials. Serve the manifest with `Cache-Control: no-store`.
-3. Point Coop at the manifest URL using `updates.android_manifest_url` in TOML, `COOP_UPDATES_ANDROID_MANIFEST_URL` in the environment, or `updates.androidManifestURL` in Helm. Verify the public `GET /api/v1/setup` response includes the configured URL as `androidUpdates.manifestUrl`. The Android manifest can be advertised alongside iOS Fledge updates.
-4. Open a paired device on the previous signed build, foreground the app, and confirm it offers the update. Approve Android's system install prompt and verify the new build still has the pairing. On a fresh install of the previous build, enter the Coop server and verify that the update is offered before pairing.
+Install an official build that supports GitHub update checks over the existing app once. When the app opens or returns to the foreground, it discovers stable `android-v*` releases in the Coop repository. It also checks before pairing. The phone needs access to `api.github.com`, `github.com`, and `release-assets.githubusercontent.com`. Checks are anonymous and cached for up to 15 minutes while the app is running.
 
-Cooper Watch checks at launch, on foreground entry, and during pairing. A valid higher release requires an update. Missing or invalid metadata allows the installed app to open. The installer checks the APK's size, SHA-256, application ID, version code and signing identity before asking Android to install it. A parent may need to allow Cooper Watch to install apps in Android settings. Publish a corrected APK with a higher version code if an advertised build is faulty.
+An available update takes the place of the watch screen. Tap **Install update** and confirm in Android's installer. The first time, allow Cooper Watch to install apps if Android asks. The installed app must use the original release signing certificate. The installer verifies the downloaded APK's size, SHA-256, application ID, version code, and signing identity. Updating in place preserves pairing.
 
-API requests propagate W3C Trace Context to Coop. Server traces and the existing native diagnostics configuration can help verify the pair and restore steps.
+Use **Cut mobile release** with platform `android` to distribute a new build. Drafts and release candidates do not prompt stable updates. If update discovery is unavailable, the app opens. A faulty advertised build can be replaced by a corrected APK with a higher version code.
+
+## Use a self-hosted update manifest
+
+Coop operators can choose a different distribution source for both official and custom builds.
+
+1. Upload the `cooper-watch-<versionCode>.apk` named in the manifest to the HTTPS release origin. Keep versioned APKs immutable. Verify the file's size, SHA-256, and signature after upload.
+2. Publish `latest.json` in the same directory after the APK is reachable. Both URLs must serve direct HTTPS responses without redirects and be accessible without credentials. Serve the manifest with `Cache-Control: no-store`.
+3. Set `updates.android_manifest_url` in TOML, `COOP_UPDATES_ANDROID_MANIFEST_URL` in the environment, or `updates.androidManifestURL` in Helm. Verify `GET /api/v1/setup` includes `androidUpdates.manifestUrl`. The configured source takes precedence over the GitHub source.
+4. Open a paired device on the previous signed build, confirm it offers the update, and complete Android’s install prompt. Verify that the new build opens with the existing pairing.
+
+The setup request propagates W3C Trace Context to Coop. GitHub update checks record their outcome under the app's `CoopUpdate` log tag.

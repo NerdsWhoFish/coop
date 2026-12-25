@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -15,6 +16,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.URI
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
@@ -111,42 +113,73 @@ internal object ReleaseInstaller {
     }
 
     private fun download(release: AndroidRelease, destination: File) {
-        val connection = release.apk.toURL().openConnection() as HttpsURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            if (connection.responseCode != 200) throw IOException("Update download failed")
-            connection.inputStream.use { input ->
-                destination.outputStream().use { output ->
-                    copyVerifiedUpdate(input, output, release)
+        var address: URI = release.apk
+        repeat(2) { hop ->
+            val connection = address.toURL().openConnection() as HttpsURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 15_000
+                val status = connection.responseCode
+                if (status == 200) {
+                    connection.inputStream.use { input ->
+                        destination.outputStream().use { output ->
+                            copyVerifiedUpdate(input, output, release)
+                        }
+                    }
+                    return
                 }
+                if (hop != 0 || status !in AssetRedirectCodes) throw IOException("Update download failed")
+                address = release.assetRedirect(connection.getHeaderField("Location"))
+                    ?: throw IOException("Update download redirect rejected")
+            } finally {
+                connection.disconnect()
             }
-        } finally {
-            connection.disconnect()
         }
     }
 
     @Suppress("DEPRECATION") // Typed flag overloads require API 33.
     private fun verifyPackage(context: Context, apk: File, release: AndroidRelease) {
         val manager = context.packageManager
-        // Android 9 only collects archive certificates when GET_SIGNATURES is present.
-        val flags = if (Build.VERSION.SDK_INT == 28) {
-            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
-        } else {
-            PackageManager.GET_SIGNING_CERTIFICATES
-        }
-        val installed = manager.getPackageInfo(context.packageName, flags)
-        val candidate = manager.getPackageArchiveInfo(apk.absolutePath, flags)
-        val currentSigners = (installed.signingInfo?.apkContentsSigners ?: installed.signatures)?.toSet().orEmpty()
-        val apkSigners = (candidate?.signingInfo?.apkContentsSigners ?: candidate?.signatures)?.toSet().orEmpty()
+        val installed = manager.getPackageInfo(context.packageName, signingFlags)
+        val candidate = manager.getPackageArchiveInfo(apk.absolutePath, signingFlags)
+        val currentSigners = installed.currentSigners()
+        val apkSigners = candidate?.currentSigners().orEmpty()
         if (candidate?.packageName != context.packageName || candidate.longVersionCode != release.versionCode.toLong() ||
             candidate.longVersionCode <= installed.longVersionCode || currentSigners.isEmpty() ||
             currentSigners != apkSigners
         ) throw IOException("Update APK did not match the installed app")
     }
+
+    @Suppress("DEPRECATION") // Typed flag overloads require API 33.
+    fun isOfficialInstall(context: Context): Boolean {
+        val installed = try {
+            context.packageManager.getPackageInfo(context.packageName, signingFlags)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return false
+        }
+        val signer = installed.currentSigners().singleOrNull() ?: return false
+        return MessageDigest.getInstance("SHA-256").digest(signer.toByteArray()).hex() == ReleaseSigner
+    }
+
+    private val AssetRedirectCodes = setOf(301, 302, 303, 307, 308)
+    private const val ReleaseSigner = "99f62ba98d3312976e435b4f503548bcb2f2ea24363c0ca2e298e34d6dcd4b0a"
 }
+
+@Suppress("DEPRECATION")
+private val signingFlags: Int
+    get() = if (Build.VERSION.SDK_INT == 28) {
+        // Android 9 only collects archive certificates when GET_SIGNATURES is present.
+        PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+    } else {
+        PackageManager.GET_SIGNING_CERTIFICATES
+    }
+
+@Suppress("DEPRECATION")
+private fun PackageInfo.currentSigners() = (signingInfo?.apkContentsSigners ?: signatures)?.toSet().orEmpty()
+
+private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
 internal fun copyVerifiedUpdate(input: InputStream, output: OutputStream, release: AndroidRelease) {
     val digest = MessageDigest.getInstance("SHA-256")
@@ -160,7 +193,7 @@ internal fun copyVerifiedUpdate(input: InputStream, output: OutputStream, releas
         digest.update(buffer, 0, count)
         output.write(buffer, 0, count)
     }
-    val checksum = digest.digest().joinToString("") { "%02x".format(it) }
+    val checksum = digest.digest().hex()
     if (received != release.size || !checksum.equals(release.sha256, ignoreCase = true)) {
         throw IOException("Update did not match its published size and checksum")
     }

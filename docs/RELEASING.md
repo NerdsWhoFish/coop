@@ -19,7 +19,7 @@ gh workflow run cut-mobile-release.yml --ref main \
   -f platform=android -f version=v1.9.2 -f dry-run=false
 ```
 
-Select `platform=ios` with the same command to release the iOS apps. Append `-rc.1` to a mobile version to produce a release candidate. Android assets can be installed from GitHub with a browser. Self-hosted automatic Android updates use the [separate direct HTTPS manifest](../android/README.md#publish-and-configure-updates).
+Select `platform=ios` with the same command to release the iOS apps. Append `-rc.1` to a mobile version to produce a release candidate. Official Android builds with GitHub update support discover published stable Android releases automatically. Older builds can install the APK from GitHub with a browser. See the [Android update instructions](../android/README.md#app-updates-from-github).
 
 ## Verify a release
 

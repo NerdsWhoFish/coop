@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,6 +61,8 @@ import fish.nerdswhofish.coop.child.data.Video
 import fish.nerdswhofish.coop.child.notifications.ApprovalNotifications
 import fish.nerdswhofish.coop.child.updates.AndroidRelease
 import fish.nerdswhofish.coop.child.updates.AndroidReleaseClient
+import fish.nerdswhofish.coop.child.updates.GitHubAndroidUpdates
+import fish.nerdswhofish.coop.child.updates.ReleaseInstaller
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -67,11 +70,19 @@ import kotlinx.coroutines.delay
 fun CooperWatchApp() {
     val context = LocalContext.current.applicationContext
     val repository = remember(context) { ChildRepository.forApplication(context) }
-    val releases = remember { AndroidReleaseClient() }
+    val releases = remember(context) {
+        val github = if (ReleaseInstaller.isOfficialInstall(context)) {
+            GitHubAndroidUpdates(onCheck = { outcome ->
+                Log.i("CoopUpdate", "operation=check_update source=github outcome=$outcome")
+            })
+        } else null
+        AndroidReleaseClient(github = github)
+    }
     val session by repository.session.collectAsState()
     var launching by remember { mutableStateOf(true) }
     var restoreError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
+    var lastRetry by remember { mutableIntStateOf(0) }
     var update by remember { mutableStateOf<AndroidRelease?>(null) }
     var pendingServer by remember { mutableStateOf<ServerAddress?>(null) }
     val foreground = rememberWatchForeground()
@@ -79,8 +90,10 @@ fun CooperWatchApp() {
 
     LaunchedEffect(repository, foreground, retry, reconnections) {
         if (!foreground) return@LaunchedEffect
+        val refresh = lastRetry != retry
+        lastRetry = retry
         val server = pendingServer ?: childCall { repository.configuredServer() }.getOrNull()
-        update = server?.let { releases.required(it) }
+        update = server?.let { releases.required(it, refreshGitHub = refresh) }
         if (update == null && session == null) {
             restoreError = null
             childCall { repository.restore() }.onFailure { restoreError = it.childMessage() }

@@ -4,6 +4,7 @@ import fish.nerdswhofish.coop.child.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URL
+import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,6 +25,12 @@ internal class ChildResponse(
 
 internal fun interface ChildTransport {
     suspend fun execute(request: ChildRequest): ChildResponse
+}
+
+internal fun newChildTraceparent(): String {
+    val traceId = UUID.randomUUID().toString().replace("-", "")
+    val spanId = UUID.randomUUID().toString().replace("-", "").take(16)
+    return "00-$traceId-$spanId-01"
 }
 
 internal object HttpsChildTransport : ChildTransport {

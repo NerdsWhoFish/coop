@@ -1,7 +1,6 @@
 package fish.nerdswhofish.coop.child.data
 
 import java.time.Instant
-import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -148,9 +147,7 @@ internal class ChildApi(
         rateLimited: ChildFailure = ChildFailure.RATE_LIMITED,
         operation: ChildOperation? = null,
     ): String {
-        val traceId = UUID.randomUUID().toString().replace("-", "")
-        val spanId = UUID.randomUUID().toString().replace("-", "").take(16)
-        val traceparent = "00-$traceId-$spanId-01"
+        val traceparent = newChildTraceparent()
         val start = System.nanoTime()
         val response = transport.execute(ChildRequest(method, "${server.apiBase}$path", token, body, traceparent))
         if (operation != null && token != null) {

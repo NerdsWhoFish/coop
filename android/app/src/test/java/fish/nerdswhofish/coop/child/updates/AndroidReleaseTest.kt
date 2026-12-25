@@ -18,8 +18,9 @@ class AndroidReleaseTest {
     @Test
     fun `paired origin advertises a newer release without providing a credential to the host`() = runTest {
         val requests = mutableListOf<URI>()
-        val client = AndroidReleaseClient(installed = 1) { uri ->
+        val client = AndroidReleaseClient(installed = 1) { uri, firstParty ->
             requests += uri
+            assertEquals(uri.host == "coop.example", firstParty)
             when (uri) {
                 URI("https://coop.example/api/v1/setup") ->
                     """{"needsSetup":false,"androidUpdates":{"manifestUrl":"$manifest"}}"""
@@ -36,9 +37,9 @@ class AndroidReleaseTest {
     @Test
     fun `release discovery fails open when the optional manifest is unavailable`() = runTest {
         val server = ServerAddress.normalize("coop.example")
-        assertNull(AndroidReleaseClient(installed = 1) { null }.required(server))
-        assertNull(AndroidReleaseClient(installed = 1) { throw IOException() }.required(server))
-        assertNull(AndroidReleaseClient(installed = 1) { """{"needsSetup":false}""" }.required(server))
+        assertNull(AndroidReleaseClient(installed = 1) { _, _ -> null }.required(server))
+        assertNull(AndroidReleaseClient(installed = 1) { _, _ -> throw IOException() }.required(server))
+        assertNull(AndroidReleaseClient(installed = 1) { _, _ -> """{"needsSetup":false}""" }.required(server))
     }
 
     @Test
