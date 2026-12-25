@@ -142,9 +142,9 @@ function Shell({ profile, onProfile, onLogout, error, clearError, setError }: Sh
   const immersive = location.pathname === '/shorts'
   return <div className="app-shell">
     <header className="topbar">
-      <Link to="/" className="brand-lockup"><div className="coop-mark small"><Play fill="currentColor" /></div><span>COOPER WATCH</span></Link>
+      <Link to="/" className="brand-lockup" aria-label="Cooper Watch home"><div className="coop-mark small"><Play fill="currentColor" /></div><span>COOPER WATCH</span></Link>
       <nav className="desktop-nav" aria-label="Main navigation">{nav.map(([to, label, Icon]) => <NavLink key={to} to={to} end={to === '/'}><Icon />{label}</NavLink>)}</nav>
-      <button className="profile-button" onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen}><span>{profile.name.slice(0, 1)}</span><Menu /></button>
+      <button className="profile-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Profile menu" aria-expanded={menuOpen}><span>{profile.name.slice(0, 1)}</span><Menu /></button>
       {menuOpen && <div className="profile-menu"><strong>{profile.name}</strong><small>This computer</small><DeviceSessionAction allowSelfUnpair={profile.allowSelfUnpair} onLogout={() => void logout()} /></div>}
     </header>
     <main className={`content${viewing ? ' viewing' : ''}${immersive ? ' immersive' : ''}`}>
@@ -159,7 +159,9 @@ function Shell({ profile, onProfile, onLogout, error, clearError, setError }: Sh
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </main>
-    <nav className="mobile-nav" aria-label="Main navigation">{nav.map(([to, label, Icon]) => <NavLink key={to} to={to} end={to === '/'}><Icon /><span>{label}</span></NavLink>)}</nav>
+    <nav className="mobile-nav" aria-label="Main navigation">{nav.map(([to, label, Icon]) => <NavLink key={to} to={to} end={to === '/'} aria-label={label}>
+      <Icon /><span>{label === 'Subscriptions' ? 'Subs' : label}</span>
+    </NavLink>)}</nav>
     {error && <div className="toast" role="alert"><span>{error}</span><button onClick={clearError} aria-label="Dismiss"><X /></button></div>}
   </div>
 }
@@ -177,8 +179,12 @@ function HomePage({ profile, onProfile, setError }: { profile: ChildProfile; onP
   const followed = new Set(subscriptions.map(channel => channel.id))
   const subscriptionVideos = feed.filter(video => followed.has(video.channelId))
   return <>
-    <PageHeading eyebrow="YOUR COOP" title={`Hey, ${profile.name}!`} action={<Link className="icon-action" to="/requests"><Bell /><span>Requests</span></Link>} />
-    <div className="home-section-picker" role="tablist" aria-label="Home sections">{(['recommendations', 'subscriptions', 'discover'] as const).map(section => <button key={section} role="tab" aria-selected={phoneSection === section} onClick={() => setPhoneSection(section)}>{section === 'discover' ? 'Discover' : section[0].toUpperCase() + section.slice(1)}</button>)}</div>
+    <PageHeading eyebrow="YOUR COOP" title={`Hey, ${profile.name}!`} action={<Link className="icon-action" to="/requests" aria-label="Requests"><Bell /><span>Requests</span></Link>} />
+    <div className="home-section-picker" role="tablist" aria-label="Home sections">
+      <button role="tab" aria-selected={phoneSection === 'recommendations'} onClick={() => setPhoneSection('recommendations')}>For you</button>
+      <button role="tab" aria-label="Subscriptions" aria-selected={phoneSection === 'subscriptions'} onClick={() => setPhoneSection('subscriptions')}>Subs</button>
+      <button role="tab" aria-selected={phoneSection === 'discover'} onClick={() => setPhoneSection('discover')}>Discover</button>
+    </div>
     {loading ? <ShelfSkeletons /> : <div className="shelves" data-phone-section={phoneSection}>
       <VideoShelf title="Recommendations" icon={<Sparkles />} videos={feed} empty="Recommendations will show up as you watch." />
       <VideoShelf title="Subscriptions" icon={<Heart />} videos={subscriptionVideos} empty="Subscribe to a channel to keep its videos here." />
