@@ -6,8 +6,12 @@ import java.util.Locale
 
 internal class YouTubeEmbed private constructor(val videoId: String, val origin: String, loop: Boolean) {
     private val embedPath = "/embed/$videoId"
+    val wrapperUrl = "$origin/"
     val url = "$playerOrigin$embedPath?autoplay=1&playsinline=1&enablejsapi=1&rel=0&fs=0&origin=$origin" +
         if (loop) "&loop=1&playlist=$videoId" else ""
+
+    fun isWrapperRequest(method: String, destination: String): Boolean =
+        method == "GET" && destination == wrapperUrl
 
     fun allowsSubframe(destination: URI): Boolean =
         destination.toString() == "about:blank" ||

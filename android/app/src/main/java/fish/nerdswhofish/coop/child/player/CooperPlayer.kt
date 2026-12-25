@@ -116,7 +116,8 @@ private class CooperPlayerView(
     private var rendererGone = false
     private var state = PlaybackState.LOADING
     private var revealAt = 0L
-    private val wrapperUrl = "${embed.origin}/"
+    private val wrapperUrl = embed.wrapperUrl
+    private val wrapperBody = embed.html().toByteArray(Charsets.UTF_8)
     private val poll = Runnable { pollState() }
 
     init {
@@ -152,13 +153,17 @@ private class CooperPlayerView(
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                // The trusted main document comes from loadDataWithBaseURL, never the network.
-                // Intercept network loads as well because shouldOverrideUrlLoading skips POST.
-                return if (request.isForMainFrame) {
-                    WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), null)
-                } else {
-                    null
+                if (!request.isForMainFrame) return null
+                // Android 9 intercepts loadDataWithBaseURL as a data: navigation. Serve
+                // the wrapper in place so WebView assigns the app's HTTPS origin, and
+                // keep all other main-frame requests (including POST) off the network.
+                if (embed.isWrapperRequest(request.method, request.url.toString())) {
+                    return WebResourceResponse(
+                        "text/html", "UTF-8", 200, "OK",
+                        mapOf("Cache-Control" to "no-store"), wrapperBody.inputStream(),
+                    )
                 }
+                return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), null)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -218,7 +223,7 @@ private class CooperPlayerView(
 
     private fun loadWrapper() {
         revealAt = SystemClock.uptimeMillis() + RevealTimeout
-        webView.loadDataWithBaseURL(wrapperUrl, embed.html(), "text/html", "UTF-8", wrapperUrl)
+        webView.loadUrl(wrapperUrl)
     }
 
     private fun changePlaybackActive(value: Boolean) {

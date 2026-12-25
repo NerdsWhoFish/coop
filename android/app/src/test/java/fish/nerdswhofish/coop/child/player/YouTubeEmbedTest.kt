@@ -58,6 +58,24 @@ class YouTubeEmbedTest {
     }
 
     @Test
+    fun onlyServesTheLocalWrapperForItsExactGetRequest() {
+        assertEquals("https://fish.nerdswhofish.coop.child/", embed.wrapperUrl)
+        assertTrue(embed.isWrapperRequest("GET", embed.wrapperUrl))
+        assertFalse(embed.isWrapperRequest("POST", embed.wrapperUrl))
+        listOf(
+            "data:text/html,<script></script>",
+            "http://fish.nerdswhofish.coop.child/",
+            "https://fish.nerdswhofish.coop.child:443/",
+            "https://fish.nerdswhofish.coop.child/?redirect",
+            "https://fish.nerdswhofish.coop.child/watch",
+            "https://fish.nerdswhofish.coop.child.example.com/",
+            embed.url,
+        ).forEach { destination ->
+            assertFalse(destination, embed.isWrapperRequest("GET", destination))
+        }
+    }
+
+    @Test
     fun loopingUsesOnlyTheAlreadyAuthorizedVideo() {
         val short = YouTubeEmbed.forApp("Abcdef12_-X", "fish.nerdswhofish.coop.child", loop = true)
         val destination = URI(short.url)
