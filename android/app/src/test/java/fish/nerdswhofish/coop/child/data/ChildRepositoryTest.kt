@@ -226,6 +226,17 @@ class ChildRepositoryTest {
     }
 
     @Test
+    fun `a queued approval from an older pairing cannot notify the new pairing`() = runBlocking {
+        val store = MemoryCredentials(StoredCredential(ServerAddress.normalize("coop.example"), "paired_device", 200))
+        val repository = ChildRepository(store, RecordingTransport())
+
+        assertFalse(repository.matchesPairingAt(199))
+        assertTrue(repository.matchesPairingAt(201))
+        store.clear()
+        assertFalse(repository.matchesPairingAt(201))
+    }
+
+    @Test
     fun `self-unpair honors updated parent policy and erases the local credential`() = runBlocking {
         val store = storedCredentials()
         val transport = RecordingTransport(

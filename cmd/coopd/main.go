@@ -265,22 +265,34 @@ func serve(ctx context.Context, cfg *config.Config, db *store.DB, logger *slog.L
 		logger.Info("APNs delivery enabled", "environment", cfg.APNS.Environment)
 	}
 
+	var androidPusher *push.AndroidService
+	if cfg.FCM.Enabled {
+		sender, err := push.NewFCM(cfg.FCM.ProjectID, cfg.FCM.CredentialsFile)
+		if err != nil {
+			return err
+		}
+		androidPusher = push.NewAndroid(accounts, sender, logger)
+		defer androidPusher.Wait()
+		logger.Info("Android push delivery enabled")
+	}
+
 	api, err := api.NewServer(api.Deps{
-		Config:   cfg,
-		Logger:   logger,
-		Accounts: accounts,
-		Rules:    rules,
-		Catalog:  catalog,
-		Activity: activity,
-		Audit:    audit,
-		Feed:     feed.New(catalog, rules, activity),
-		Quota:    quota,
-		Sealer:   sealer,
-		YouTube:  youtubeClients,
-		DB:       db,
-		Now:      time.Now,
-		Web:      webapp.Handler(),
-		Push:     pusher,
+		Config:      cfg,
+		Logger:      logger,
+		Accounts:    accounts,
+		Rules:       rules,
+		Catalog:     catalog,
+		Activity:    activity,
+		Audit:       audit,
+		Feed:        feed.New(catalog, rules, activity),
+		Quota:       quota,
+		Sealer:      sealer,
+		YouTube:     youtubeClients,
+		DB:          db,
+		Now:         time.Now,
+		Web:         webapp.Handler(),
+		Push:        pusher,
+		AndroidPush: androidPusher,
 	})
 	if err != nil {
 		return err

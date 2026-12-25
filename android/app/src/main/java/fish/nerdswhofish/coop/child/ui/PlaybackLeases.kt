@@ -40,7 +40,9 @@ internal class PlaybackLeases(
                     onGranted(true)
                     while (true) {
                         delay(15_000)
-                        if (!update(videoId, PlaybackState.HEARTBEAT)) {
+                        val renewed = update(videoId, PlaybackState.HEARTBEAT)
+                        currentCoroutineContext().ensureActive()
+                        if (!renewed) {
                             onStopped(PlaybackStop.Blocked)
                             return@withLock
                         }
@@ -48,6 +50,7 @@ internal class PlaybackLeases(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (exception: Exception) {
+                    currentCoroutineContext().ensureActive()
                     onStopped(PlaybackStop.Failed(exception.childMessage()))
                 } finally {
                     onGranted(false)

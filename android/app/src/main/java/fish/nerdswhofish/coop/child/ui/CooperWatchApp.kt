@@ -1,7 +1,13 @@
 package fish.nerdswhofish.coop.child.ui
 
+import android.Manifest
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,6 +26,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
@@ -41,8 +49,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import fish.nerdswhofish.coop.child.data.ChildApiException
 import fish.nerdswhofish.coop.child.data.ChildRepository
 import fish.nerdswhofish.coop.child.data.ChildSession
-import fish.nerdswhofish.coop.child.data.RequestStatus
+import fish.nerdswhofish.coop.child.data.ChannelRequest
+import fish.nerdswhofish.coop.child.data.ServerAddress
 import fish.nerdswhofish.coop.child.data.Video
+import fish.nerdswhofish.coop.child.notifications.ApprovalNotifications
+import fish.nerdswhofish.coop.child.updates.AndroidRelease
+import fish.nerdswhofish.coop.child.updates.AndroidReleaseClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -50,16 +62,28 @@ import kotlinx.coroutines.delay
 fun CooperWatchApp() {
     val context = LocalContext.current.applicationContext
     val repository = remember(context) { ChildRepository.forApplication(context) }
+    val releases = remember { AndroidReleaseClient() }
     val session by repository.session.collectAsState()
     var launching by remember { mutableStateOf(true) }
     var restoreError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
+    var update by remember { mutableStateOf<AndroidRelease?>(null) }
+    var pendingServer by remember { mutableStateOf<ServerAddress?>(null) }
+    val foreground = rememberWatchForeground()
+    val reconnections = rememberWatchReconnection()
 
-    LaunchedEffect(repository, retry) {
-        launching = true
-        restoreError = null
-        childCall { repository.restore() }.onFailure { restoreError = it.childMessage() }
+    LaunchedEffect(repository, foreground, retry, reconnections) {
+        if (!foreground) return@LaunchedEffect
+        val server = pendingServer ?: childCall { repository.configuredServer() }.getOrNull()
+        update = server?.let { releases.required(it) }
+        if (update == null && session == null) {
+            restoreError = null
+            childCall { repository.restore() }.onFailure { restoreError = it.childMessage() }
+        }
         launching = false
+    }
+    LaunchedEffect(session?.server) {
+        if (session == null) ApprovalNotifications.clear(context)
     }
     WatchTheme {
         Box(
@@ -68,8 +92,10 @@ fun CooperWatchApp() {
         ) {
             val paired = session
             val error = restoreError
+            val release = update
             when {
                 launching -> LoadingPanel("Opening Cooper Watch…")
+                release != null -> RequiredUpdateScreen(release) { retry += 1 }
                 paired != null -> key(paired.profile.id) { ChildLibrary(repository, paired) }
                 error != null -> StatusPanel(
                     "Cooper Watch couldn't open",
@@ -80,6 +106,11 @@ fun CooperWatchApp() {
                 else -> PairingScreen(
                     repository = repository,
                     deviceName = Build.MODEL.ifBlank { "Android device" },
+                    beforePair = { server ->
+                        update = releases.required(server)
+                        pendingServer = server.takeIf { update != null }
+                        update == null
+                    },
                 )
             }
         }
@@ -115,11 +146,16 @@ private fun ChildLibrary(repository: ChildRepository, session: ChildSession) {
     var routes by remember { mutableStateOf(emptyList<ChildRoute>()) }
     var notice by remember { mutableStateOf<String?>(null) }
     var activityRevision by remember { mutableIntStateOf(0) }
-    var requestStatuses by remember { mutableStateOf<Map<String, RequestStatus>?>(null) }
+    var requestRevision by remember { mutableIntStateOf(0) }
+    var requests by remember { mutableStateOf<List<ChannelRequest>>(emptyList()) }
+    var loadedRequests by remember { mutableStateOf(false) }
+    val globalSearch = remember { SearchState() }
+    val scopedSearch = remember { mutableMapOf<ChildRoute.Search, SearchState>() }
     val savedTabs = rememberSaveableStateHolder()
     val leases = remember(repository) { PlaybackLeases(repository::updatePlayback, repository::recordWatch) }
     val route = routes.lastOrNull()
     val foreground = rememberWatchForeground()
+    val approvalRevision by ApprovalNotifications.revision.collectAsState()
     val showNotice: (String) -> Unit = { notice = it }
     val back: () -> Unit = { routes = routes.dropLast(1) }
     val open: (ChildRoute) -> Unit = { next ->
@@ -130,15 +166,32 @@ private fun ChildLibrary(repository: ChildRepository, session: ChildSession) {
     }
     val openChannel: (String) -> Unit = { open(ChildRoute.Channel(it)) }
     val changed: () -> Unit = { activityRevision += 1 }
+    val onRequested: (ChannelRequest) -> Unit = { request ->
+        requests = listOf(request) + requests.filterNot { it.id == request.id }
+        requestRevision += 1
+        changed()
+    }
+    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    val portrait = route is ChildRoute.Short || tab == ChildTab.SHORTS && route == null ||
+        !tablet && route !is ChildRoute.Watch
+    WatchOrientation(portrait)
+    RegisterApprovalNotifications(foreground)
 
-    LaunchedEffect(foreground) {
+    LaunchedEffect(routes) {
+        scopedSearch.keys.retainAll(routes.filterIsInstance<ChildRoute.Search>().toSet())
+    }
+    LaunchedEffect(foreground, approvalRevision, requestRevision) {
         if (!foreground) return@LaunchedEffect
         while (true) {
             childCall { repository.refreshProfile() }
-            childCall { repository.requests() }.onSuccess { requests ->
-                val statuses = requests.associate { it.id to it.status }
-                if (requestStatuses?.let { it != statuses } == true) changed()
-                requestStatuses = statuses
+            val revision = requestRevision
+            childCall { repository.requests() }.onSuccess { refreshed ->
+                if (revision != requestRevision) return@onSuccess
+                if (loadedRequests && requests.associate { it.id to it.status } !=
+                    refreshed.associate { it.id to it.status }
+                ) changed()
+                requests = refreshed
+                loadedRequests = true
             }
             delay(30_000)
         }
@@ -166,12 +219,15 @@ private fun ChildLibrary(repository: ChildRepository, session: ChildSession) {
                         }
                         is ChildRoute.Channel -> ChannelScreen(
                             route, repository, session, activityRevision, back, open, openVideo, changed, showNotice,
+                            onRequested,
                         )
                         is ChildRoute.Search -> SearchScreen(
-                            repository, session, route, activityRevision, back, openChannel, openVideo,
+                            repository, session, route, scopedSearch.getOrPut(route) { SearchState() },
+                            requests, back, openChannel, openVideo, onRequested, showNotice,
+                            onClearScope = { routes = emptyList(); tab = ChildTab.SEARCH },
                         )
                         ChildRoute.Requests -> RequestsScreen(
-                            repository, session, activityRevision, back, openChannel,
+                            repository, activityRevision, back,
                         )
                     }
                 }
@@ -189,7 +245,8 @@ private fun ChildLibrary(repository: ChildRepository, session: ChildSession) {
                             repository, session, activityRevision, openChannel,
                         )
                         ChildTab.SEARCH -> SearchScreen(
-                            repository, session, null, activityRevision, null, openChannel, openVideo,
+                            repository, session, null, globalSearch, requests, null, openChannel, openVideo,
+                            onRequested, showNotice,
                         )
                     }
                 }
@@ -215,6 +272,40 @@ private fun ChildLibrary(repository: ChildRepository, session: ChildSession) {
             text = { Text(text) },
             confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } },
         )
+    }
+}
+
+@Composable
+private fun WatchOrientation(portrait: Boolean) {
+    val activity = LocalActivity.current ?: return
+    DisposableEffect(activity, portrait) {
+        val previous = activity.requestedOrientation
+        activity.requestedOrientation =
+            if (portrait) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_USER
+        onDispose { activity.requestedOrientation = previous }
+    }
+}
+
+@Composable
+private fun RegisterApprovalNotifications(foreground: Boolean) {
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) ApprovalNotifications.register(context)
+    }
+    LaunchedEffect(foreground) {
+        if (!foreground || !ApprovalNotifications.configured(context)) return@LaunchedEffect
+        ApprovalNotifications.prepare(context)
+        if (Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            ApprovalNotifications.register(context)
+        } else {
+            val preferences = context.getSharedPreferences("notifications", android.content.Context.MODE_PRIVATE)
+            if (!preferences.getBoolean("asked_for_approvals", false)) {
+                preferences.edit().putBoolean("asked_for_approvals", true).apply()
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
     }
 }
 

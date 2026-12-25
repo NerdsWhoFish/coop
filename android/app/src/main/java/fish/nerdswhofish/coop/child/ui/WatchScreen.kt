@@ -3,6 +3,7 @@ package fish.nerdswhofish.coop.child.ui
 import android.content.Intent
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,8 +48,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -78,9 +85,10 @@ internal fun WatchScreen(
     var reload by remember(videoId) { mutableIntStateOf(0) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var requestedFullscreen by remember(videoId, landscape) { mutableStateOf<Boolean?>(null) }
-    val fullscreen = requestedFullscreen ?: landscape
+    val fullscreen = page != null && (requestedFullscreen ?: landscape)
 
-    BackHandler(enabled = fullscreen && page != null) { requestedFullscreen = false }
+    BackHandler(enabled = fullscreen) { requestedFullscreen = false }
+    if (fullscreen) FullscreenSystemBars()
     LaunchedEffect(videoId, reload) {
         failure = null
         childCall { repository.watch(videoId) }
@@ -88,58 +96,92 @@ internal fun WatchScreen(
             .onFailure { failure = it }
     }
 
-    Column(
+    BoxWithConstraints(
         Modifier.fillMaxSize().then(if (fullscreen) Modifier.background(Color.Black) else Modifier),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().widthIn(max = 900.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = WatchCyan)
+        val current = page
+        val error = failure
+        val toolbarSize = 48.dp
+        if (current == null) {
+            Box(Modifier.fillMaxSize().padding(top = toolbarSize), contentAlignment = Alignment.Center) {
+                if (error == null) LoadingPanel("Opening video…")
+                else UnavailableVideo(videoId, error, repository, onOpen, onNotice, onRetry = { reload += 1 })
             }
-            Text(
-                page?.video?.title ?: "Watch",
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
+        } else {
+            val availableHeight = (maxHeight - toolbarSize).coerceAtLeast(0.dp)
+            val inlineWidth = if (landscape) (maxWidth * 0.55f).coerceAtMost(690.dp) else maxWidth.coerceAtMost(690.dp)
+            val inlineHeight = (inlineWidth * 9 / 16).coerceAtLeast(200.dp).coerceAtMost(availableHeight)
+            val playerModifier = when {
+                fullscreen && landscape -> Modifier.align(Alignment.TopStart)
+                    .width((maxWidth - toolbarSize).coerceAtLeast(0.dp)).fillMaxHeight()
+                fullscreen -> Modifier.align(Alignment.TopCenter).fillMaxWidth().height(availableHeight)
+                landscape -> Modifier.align(Alignment.TopStart).padding(top = toolbarSize)
+                    .width(inlineWidth).height(inlineHeight)
+                else -> Modifier.align(Alignment.TopCenter).padding(top = toolbarSize)
+                    .width(inlineWidth).height(inlineHeight)
+            }
+            // Moving the player within this layout preserves its WebView and lease.
+            PlayerSurface(
+                current.video, session, leases,
+                modifier = playerModifier,
+                onVideoLink = { if (it != videoId) onOpen(ChildRoute.Watch(it)) },
             )
-            if (page != null) {
-                IconButton(onClick = { requestedFullscreen = !fullscreen }) {
-                    Icon(
-                        if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                        if (fullscreen) "Exit fullscreen" else "Fullscreen",
-                        tint = WatchCyan,
-                    )
+            if (!fullscreen) {
+                val detailsModifier = if (landscape) {
+                    Modifier.align(Alignment.TopEnd).padding(top = toolbarSize)
+                        .width(maxWidth - inlineWidth).fillMaxHeight()
+                } else {
+                    Modifier.align(Alignment.TopCenter).padding(top = toolbarSize + inlineHeight).fillMaxHeight()
+                }
+                WatchDetails(current, repository, session, onOpen, onChanged, onNotice, detailsModifier)
+            }
+        }
+
+        if (fullscreen) {
+            IconButton(
+                modifier = Modifier.align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter),
+                onClick = { requestedFullscreen = false },
+            ) {
+                Icon(Icons.Filled.FullscreenExit, "Exit fullscreen and browse", tint = WatchCyan)
+            }
+        } else {
+            Row(
+                modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 900.dp).fillMaxWidth()
+                    .height(toolbarSize).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = WatchCyan)
+                }
+                Text(
+                    page?.video?.title ?: "Watch",
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (current != null) {
+                    IconButton(onClick = { requestedFullscreen = true }) {
+                        Icon(Icons.Filled.Fullscreen, "Fullscreen", tint = WatchCyan)
+                    }
                 }
             }
         }
-        val current = page
-        val error = failure
-        if (current == null) {
-            if (error == null) LoadingPanel("Opening video…")
-            else UnavailableVideo(videoId, error, repository, onOpen, onNotice, onRetry = { reload += 1 })
-        } else {
-            BoxWithConstraints(
-                if (fullscreen) Modifier.fillMaxWidth().weight(1f)
-                else Modifier.widthIn(max = if (landscape) 600.dp else 690.dp).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                val height = if (landscape) (maxWidth * 9 / 16).coerceIn(200.dp, 225.dp)
-                else (maxWidth * 9 / 16).coerceIn(200.dp, 420.dp)
-                PlayerSurface(
-                    current.video, session, leases,
-                    modifier = Modifier.fillMaxWidth().then(
-                        if (fullscreen) Modifier.fillMaxHeight() else Modifier.height(height),
-                    ),
-                    onVideoLink = { if (it != videoId) onOpen(ChildRoute.Watch(it)) },
-                )
-            }
-            if (!fullscreen) {
-                WatchDetails(current, repository, session, onOpen, onChanged, onNotice, Modifier.weight(1f))
-            }
+    }
+}
+
+@Composable
+private fun FullscreenSystemBars() {
+    val window = LocalActivity.current?.window ?: return
+    val view = LocalView.current
+    DisposableEffect(window, view) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        val behavior = controller.systemBarsBehavior
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            controller.systemBarsBehavior = behavior
+            controller.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 }
@@ -151,6 +193,8 @@ internal fun PlayerSurface(
     leases: PlaybackLeases,
     modifier: Modifier = Modifier,
     onVideoLink: (String) -> Unit,
+    loop: Boolean = false,
+    onBlocked: () -> Unit = {},
 ) {
     var playerState by remember(video.id) { mutableStateOf(PlaybackState.LOADING) }
     var blocked by remember(video.id) { mutableStateOf<PlaybackStop?>(null) }
@@ -159,6 +203,7 @@ internal fun PlayerSurface(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val playerFailed = playerState.failed
     val canWatch by rememberUpdatedState(grant != null && blocked == null && !playerFailed)
+    val reportBlocked by rememberUpdatedState(onBlocked)
     LaunchedEffect(lifecycle, video.id, blocked, playerFailed) {
         if (blocked == null && !playerFailed) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -166,7 +211,10 @@ internal fun PlayerSurface(
                     video.id,
                     watchTime,
                     onGranted = { granted -> grant = if (granted) Any() else null },
-                    onStopped = { blocked = it },
+                    onStopped = {
+                        blocked = it
+                        if (it == PlaybackStop.Blocked) reportBlocked()
+                    },
                 )
             }
         }
@@ -197,6 +245,7 @@ internal fun PlayerSurface(
                 videoId = video.id,
                 grant = grant,
                 modifier = Modifier.fillMaxSize(),
+                loop = loop,
                 onPlaybackState = {
                     playerState = it
                     watchTime.playing(canWatch && it == PlaybackState.PLAYING)
@@ -301,12 +350,11 @@ private fun WatchDetails(
             }
         }
         if (discoveries.isNotEmpty()) {
-            item { SectionTitle("Discover") }
-            item {
-                DiscoveryShelf(
-                    discoveries, session,
+            item { DiscoveryHeading("Explore next") }
+            items(discoveries, key = { "discover:${it.video.id}" }) { discovery ->
+                DiscoveryCard(
+                    discovery, session,
                     { video, locked -> onOpen(videoRoute(video, session.profile.shortsEnabled, locked)) },
-                    { onOpen(ChildRoute.Channel(it)) },
                 )
             }
         }
@@ -319,18 +367,12 @@ internal fun WatchActions(
     repository: ChildRepository,
     onChanged: () -> Unit,
     onNotice: (String) -> Unit,
+    showSubscription: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var reaction by remember(page.video.id) { mutableStateOf(page.reaction) }
     var savingReaction by remember(page.video.id) { mutableStateOf(false) }
-    var subscribed by remember(page.video.channelId) { mutableStateOf<Boolean?>(null) }
-    var savingSubscription by remember(page.video.channelId) { mutableStateOf(false) }
-    LaunchedEffect(page.video.channelId) {
-        childCall { repository.subscriptions() }.onSuccess { channels ->
-            subscribed = channels.any { it.id == page.video.channelId }
-        }
-    }
     val react: (Reaction) -> Unit = { clicked ->
         if (!savingReaction) {
             savingReaction = true
@@ -371,21 +413,39 @@ internal fun WatchActions(
                 }) { Icon(Icons.Filled.Share, "Share video", tint = WatchCyan) }
             }
         }
-        Button(
-            onClick = {
-                val next = subscribed != true
-                savingSubscription = true
-                scope.launch {
-                    try {
-                        childCall { repository.setSubscribed(page.video.channelId, next) }
-                            .onSuccess { subscribed = next; onChanged() }
-                            .onFailure { onNotice(it.childMessage()) }
-                    } finally {
-                        savingSubscription = false
-                    }
-                }
-            },
-            enabled = subscribed != null && !savingSubscription,
-        ) { Text(if (subscribed == true) "Subscribed" else "Subscribe") }
+        if (showSubscription) SubscriptionAction(page.video.channelId, repository, onChanged, onNotice)
     }
+}
+
+@Composable
+private fun SubscriptionAction(
+    channelId: String,
+    repository: ChildRepository,
+    onChanged: () -> Unit,
+    onNotice: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var subscribed by remember(channelId) { mutableStateOf<Boolean?>(null) }
+    var saving by remember(channelId) { mutableStateOf(false) }
+    LaunchedEffect(channelId) {
+        childCall { repository.subscriptions() }.onSuccess { channels ->
+            subscribed = channels.any { it.id == channelId }
+        }
+    }
+    Button(
+        onClick = {
+            val next = subscribed != true
+            saving = true
+            scope.launch {
+                try {
+                    childCall { repository.setSubscribed(channelId, next) }
+                        .onSuccess { subscribed = next; onChanged() }
+                        .onFailure { onNotice(it.childMessage()) }
+                } finally {
+                    saving = false
+                }
+            }
+        },
+        enabled = subscribed != null && !saving,
+    ) { Text(if (subscribed == true) "Subscribed" else "Subscribe") }
 }

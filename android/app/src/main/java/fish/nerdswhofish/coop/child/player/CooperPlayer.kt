@@ -38,6 +38,7 @@ fun CooperPlayer(
     videoId: String,
     grant: Any?,
     modifier: Modifier = Modifier,
+    loop: Boolean = false,
     onPlaybackState: (PlaybackState) -> Unit = {},
     onVideoLink: (String) -> Unit = {},
 ) {
@@ -57,13 +58,13 @@ fun CooperPlayer(
     }
     if (initialState != PlaybackState.LOADING) return
 
-    key(videoId) {
+    key(videoId, loop) {
         AndroidView(
             modifier = modifier,
             factory = { context ->
                 CooperPlayerView(
                     context = context,
-                    embed = YouTubeEmbed.forApp(videoId, context.packageName),
+                    embed = YouTubeEmbed.forApp(videoId, context.packageName, loop),
                     reportState = { reportState(it) },
                     routeLink = { routeLink(it) },
                 )

@@ -61,6 +61,7 @@ enabled = false
 base_url = "https://fledge.example"
 parent_bundle_id = "fish.nerdswhofish.coop.parent"
 child_bundle_id = "fish.nerdswhofish.coop.child"
+android_manifest_url = ""
 
 [apns]
 # Optional push notifications for channel requests and decisions, using your
@@ -73,6 +74,13 @@ key_id = ""
 team_id = ""
 # Ad Hoc and App Store installs use production; Xcode builds use development.
 environment = "production"
+
+[fcm]
+# Optional Android decision alerts. Use the Firebase project configured in
+# your Android build and set COOP_FCM_CREDENTIALS_FILE to a mounted service
+# account JSON key file that can send in that project.
+enabled = false
+project_id = ""
 
 [log]
 level = "info"

@@ -3,10 +3,12 @@ package fish.nerdswhofish.coop.child.ui
 import fish.nerdswhofish.coop.child.data.PlaybackState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -124,6 +126,43 @@ class PlaybackLeasesTest {
         finishStop.complete(Unit)
         runCurrent()
         assertEquals(listOf(PlaybackState.STARTED, PlaybackState.STOPPED, PlaybackState.STARTED), states)
+        incoming.cancel()
+        incoming.join()
+    }
+
+    @Test
+    fun `heartbeat denial from a departed short cannot advance the current short`() = runTest {
+        val answer = CompletableDeferred<Boolean>()
+        val updates = mutableListOf<Pair<String, PlaybackState>>()
+        val stopped = mutableListOf<PlaybackStop>()
+        val leases = PlaybackLeases(
+            update = { id, state ->
+                updates += id to state
+                if (id == "outgoing" && state == PlaybackState.HEARTBEAT) {
+                    withContext(NonCancellable) { answer.await() }
+                } else {
+                    true
+                }
+            },
+            record = { _, _, _ -> },
+        )
+        val outgoing = launch { leases.maintain("outgoing", WatchTime(), onStopped = stopped::add) }
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertEquals("outgoing" to PlaybackState.HEARTBEAT, updates.last())
+
+        outgoing.cancel()
+        val incoming = launch { leases.maintain("incoming", WatchTime(), onStopped = stopped::add) }
+        runCurrent()
+        answer.complete(false)
+        outgoing.join()
+        runCurrent()
+
+        assertEquals(emptyList<PlaybackStop>(), stopped)
+        assertEquals(
+            listOf("outgoing" to PlaybackState.STOPPED, "incoming" to PlaybackState.STARTED),
+            updates.takeLast(2),
+        )
         incoming.cancel()
         incoming.join()
     }

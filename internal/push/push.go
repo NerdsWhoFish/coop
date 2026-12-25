@@ -1,7 +1,4 @@
-// Package push delivers family notifications through APNs: a child's channel
-// request to the parents who can act on it, and the decision back to the
-// child's devices. Delivery is best effort and never blocks the request that
-// caused it.
+// Package push delivers family notifications through APNs and FCM.
 package push
 
 import (

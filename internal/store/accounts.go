@@ -908,6 +908,9 @@ func (a *Accounts) RevokeOwnDevice(ctx context.Context, deviceID uuid.UUID) erro
 		if err := tx.Model(&device).Update("revoked_at", now).Error; err != nil {
 			return fmt.Errorf("revoking own device: %w", err)
 		}
+		if err := deleteAndroidPushToken(tx, deviceID); err != nil {
+			return err
+		}
 		if err := tx.Model(&PlaybackSession{}).Where("device_id = ?", deviceID).
 			Updates(map[string]any{"active": false, "updated_at": now}).Error; err != nil {
 			return fmt.Errorf("stopping own device playback: %w", err)
@@ -1063,6 +1066,9 @@ func (a *Accounts) RevokeDevice(ctx context.Context, deviceID, actorID uuid.UUID
 		now := a.now()
 		if err := tx.Model(&device).Update("revoked_at", now).Error; err != nil {
 			return fmt.Errorf("revoking device: %w", err)
+		}
+		if err := deleteAndroidPushToken(tx, deviceID); err != nil {
+			return err
 		}
 		if err := tx.Model(&PlaybackSession{}).Where("device_id = ?", device.ID).
 			Updates(map[string]any{"active": false, "updated_at": now}).Error; err != nil {

@@ -79,6 +79,10 @@ spec:
             - name: COOP_UPDATES_CHILD_BUNDLE_ID
               value: {{ .Values.updates.childBundleID | quote }}
             {{- end }}
+            {{- with .Values.updates.androidManifestURL }}
+            - name: COOP_UPDATES_ANDROID_MANIFEST_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.apns.enabled }}
             - name: COOP_APNS_ENABLED
               value: "true"
@@ -93,6 +97,18 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.config.existingSecret }}
                   key: {{ .Values.apns.keySecretKey }}
+            {{- end }}
+            {{- if .Values.fcm.enabled }}
+            - name: COOP_FCM_ENABLED
+              value: "true"
+            - name: COOP_FCM_PROJECT_ID
+              value: {{ required "fcm.projectID is required when FCM is enabled" .Values.fcm.projectID | quote }}
+            - name: COOP_FCM_CREDENTIALS_FILE
+              value: /run/secrets/coop-fcm/credentials.json
+          volumeMounts:
+            - name: fcm-credentials
+              mountPath: /run/secrets/coop-fcm
+              readOnly: true
             {{- end }}
           ports:
             - name: http
@@ -118,6 +134,16 @@ spec:
             periodSeconds: 10
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      {{- if .Values.fcm.enabled }}
+      volumes:
+        - name: fcm-credentials
+          secret:
+            secretName: {{ .Values.config.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.fcm.credentialsSecretKey | quote }}
+                path: credentials.json
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

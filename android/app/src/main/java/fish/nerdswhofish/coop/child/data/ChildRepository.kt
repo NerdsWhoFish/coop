@@ -1,6 +1,7 @@
 package fish.nerdswhofish.coop.child.data
 
 import android.content.Context
+import com.google.firebase.FirebaseApp
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -14,16 +15,29 @@ import kotlinx.coroutines.withContext
 class ChildRepository internal constructor(
     private val store: CredentialStore,
     private val transport: ChildTransport,
+    private val diagnostics: ChildDiagnostics? = null,
+    private val androidPushConfigured: Boolean = false,
 ) {
     constructor(context: Context) : this(
         KeystoreCredentialStore(context.applicationContext),
         HttpsChildTransport,
+        ChildDiagnostics(HttpsChildTransport),
+        FirebaseApp.getApps(context.applicationContext).isNotEmpty(),
     )
 
     private val lock = Mutex()
     private var credential: StoredCredential? = null
     private val mutableSession = MutableStateFlow<ChildSession?>(null)
     val session: StateFlow<ChildSession?> = mutableSession.asStateFlow()
+
+    suspend fun configuredServer(): ServerAddress? = lock.withLock {
+        credential?.server ?: withContext(Dispatchers.IO) { store.read()?.server }
+    }
+
+    suspend fun matchesPairingAt(sentAtMillis: Long): Boolean = lock.withLock {
+        val paired = credential ?: withContext(Dispatchers.IO) { store.read() }
+        paired != null && sentAtMillis > 0 && paired.pairedAtMillis <= sentAtMillis
+    }
 
     suspend fun restore(): ChildSession? = lock.withLock {
         mutableSession.value?.let { return@withLock it }
@@ -54,7 +68,7 @@ class ChildRepository internal constructor(
             withContext(NonCancellable) {
                 val response = ChildApi(server, token = null, transport).pair(code, deviceName)
                 if (!isDeviceToken(response.token)) throw ChildApiException(ChildFailure.UNEXPECTED)
-                val paired = StoredCredential(server, response.token)
+                val paired = StoredCredential(server, response.token, System.currentTimeMillis())
                 withContext(Dispatchers.IO) { store.write(paired) }
                 startSession(paired, response.child)
             }
@@ -71,12 +85,22 @@ class ChildRepository internal constructor(
     }
 
     suspend fun unpair() {
-        lock.withLock {
-            val active = mutableSession.value ?: return
-            if (!active.profile.allowSelfUnpair) throw ChildApiException(ChildFailure.FORBIDDEN)
-            withContext(Dispatchers.IO + NonCancellable) {
-                store.clear()
+        withContext(NonCancellable) {
+            val previous = lock.withLock {
+                val active = credential ?: return@withLock null
+                if (mutableSession.value?.profile?.allowSelfUnpair != true) {
+                    throw ChildApiException(ChildFailure.FORBIDDEN)
+                }
+                withContext(Dispatchers.IO) { store.clear() }
                 endSession()
+                active
+            }
+            if (previous != null && androidPushConfigured) {
+                try {
+                    api(previous).unregisterAndroidPush()
+                } catch (_: ChildApiException) {
+                    // Local unpair has already completed and the server can prune the token later.
+                }
             }
         }
     }
@@ -122,7 +146,17 @@ class ChildRepository internal constructor(
 
     suspend fun approveWebLink(scannedValue: String) = authorized { approveWebLink(scannedValue) }
 
-    private fun api(active: StoredCredential) = ChildApi(active.server, active.token, transport)
+    suspend fun registerAndroidPush(token: String) = lock.withLock {
+        val active = credential ?: throw ChildApiException(ChildFailure.INVALID_SESSION)
+        try {
+            api(active).registerAndroidPush(token)
+        } catch (error: ChildApiException) {
+            if (error.kind == ChildFailure.INVALID_SESSION) clearRevokedCredential()
+            throw error
+        }
+    }
+
+    private fun api(active: StoredCredential) = ChildApi(active.server, active.token, transport, diagnostics)
 
     private suspend fun requireCredential(): StoredCredential = lock.withLock {
         credential ?: throw ChildApiException(ChildFailure.INVALID_SESSION)

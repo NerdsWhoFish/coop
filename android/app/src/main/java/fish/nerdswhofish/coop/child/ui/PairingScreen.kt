@@ -41,6 +41,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fish.nerdswhofish.coop.child.data.ChildRepository
+import fish.nerdswhofish.coop.child.data.PairingLink
+import fish.nerdswhofish.coop.child.data.ServerAddress
 import fish.nerdswhofish.coop.child.links.rememberCoopQrScanner
 import kotlinx.coroutines.launch
 
@@ -48,6 +50,7 @@ import kotlinx.coroutines.launch
 internal fun PairingScreen(
     repository: ChildRepository,
     deviceName: String,
+    beforePair: suspend (ServerAddress) -> Boolean,
 ) {
     var server by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -64,8 +67,13 @@ internal fun PairingScreen(
             scope.launch {
                 try {
                     childCall {
-                        if (link == null) repository.pair(server, code, deviceName)
-                        else repository.pairLink(link, deviceName)
+                        if (link == null) {
+                            if (beforePair(ServerAddress.normalize(server))) {
+                                repository.pair(server, code, deviceName)
+                            }
+                        } else if (beforePair(PairingLink.parse(link).server)) {
+                            repository.pairLink(link, deviceName)
+                        }
                     }.onFailure { message = it.childMessage() }
                 } finally {
                     busy = false

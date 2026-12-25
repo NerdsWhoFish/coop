@@ -549,9 +549,12 @@ func (s *Server) handleDenyRequest(w http.ResponseWriter, r *http.Request, p aut
 	return nil
 }
 
-// notifyRequestDecided tells the child's devices. The channel title is
-// decoration: failing to resolve it must not fail the decision.
+// Only the APNs alert uses the channel title, so keep lookup best effort.
 func (s *Server) notifyRequestDecided(r *http.Request, request store.Request, approved bool) {
+	s.deps.AndroidPush.RequestDecided(r.Context(), request.ChildID)
+	if s.deps.Push == nil {
+		return
+	}
 	title := "a channel"
 	if channel, err := s.deps.Catalog.Channel(r.Context(), request.ChannelID); err == nil {
 		title = channel.Title

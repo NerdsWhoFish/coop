@@ -12,6 +12,7 @@ internal class ChildApi(
     private val server: ServerAddress,
     private val token: String?,
     private val transport: ChildTransport,
+    private val diagnostics: ChildDiagnostics? = null,
 ) {
     suspend fun pair(code: String, deviceName: String): PairingResponse = decode(
         request(
@@ -22,14 +23,17 @@ internal class ChildApi(
         ),
     )
 
-    suspend fun profile(): ChildProfile = decode(request(path = "/child/me"))
+    suspend fun profile(): ChildProfile = decode(request(path = "/child/me", operation = ChildOperation.SESSION))
 
     suspend fun feed(limit: Int?, cursor: String?): VideoPage = decode(
-        request(path = "/child/feed" + query("limit" to limit?.toString(), "cursor" to cursor)),
+        request(
+            path = "/child/feed" + query("limit" to limit?.toString(), "cursor" to cursor),
+            operation = ChildOperation.FEED,
+        ),
     )
 
     suspend fun discovery(limit: Int): List<Discovery> = decode<DiscoveryPage>(
-        request(path = "/child/discovery" + query("limit" to limit.toString())),
+        request(path = "/child/discovery" + query("limit" to limit.toString()), operation = ChildOperation.DISCOVERY),
     ).items
 
     suspend fun shorts(session: String, offset: Int, limit: Int): List<Video> = decode<VideoPage>(
@@ -95,6 +99,7 @@ internal class ChildApi(
             method = "PUT",
             path = "/child/playback",
             body = childJson.encodeToString(PlaybackBody(videoId, state)),
+            operation = ChildOperation.PLAYBACK,
         ),
     ).allowed
 
@@ -120,6 +125,19 @@ internal class ChildApi(
         )
     }
 
+    suspend fun registerAndroidPush(pushToken: String) {
+        request(
+            path = "/child/android-push-token",
+            method = "PUT",
+            expected = 204,
+            body = childJson.encodeToString(PushTokenBody(pushToken)),
+        )
+    }
+
+    suspend fun unregisterAndroidPush() {
+        request(path = "/child/android-push-token", method = "DELETE", expected = 204)
+    }
+
     private suspend fun request(
         path: String,
         method: String = "GET",
@@ -128,12 +146,19 @@ internal class ChildApi(
         badRequest: ChildFailure = ChildFailure.UNEXPECTED,
         notFound: ChildFailure = ChildFailure.NOT_FOUND,
         rateLimited: ChildFailure = ChildFailure.RATE_LIMITED,
+        operation: ChildOperation? = null,
     ): String {
         val traceId = UUID.randomUUID().toString().replace("-", "")
         val spanId = UUID.randomUUID().toString().replace("-", "").take(16)
-        val response = transport.execute(
-            ChildRequest(method, "${server.apiBase}$path", token, body, "00-$traceId-$spanId-01"),
-        )
+        val traceparent = "00-$traceId-$spanId-01"
+        val start = System.nanoTime()
+        val response = transport.execute(ChildRequest(method, "${server.apiBase}$path", token, body, traceparent))
+        if (operation != null && token != null) {
+            diagnostics?.report(
+                operation, response.status == expected, (System.nanoTime() - start) / 1_000_000,
+                traceparent, server, token, response.nativeTelemetryEnabled,
+            )
+        }
         if (response.status == expected) return response.body
         throw ChildApiException(
             when (response.status) {
@@ -173,6 +198,9 @@ internal class PairingResponse(val token: String, val child: ChildProfile)
 
 @Serializable
 private class PairingBody(val code: String, val deviceName: String)
+
+@Serializable
+private class PushTokenBody(val token: String)
 
 @Serializable
 private class DiscoveryPage(val items: List<Discovery>)

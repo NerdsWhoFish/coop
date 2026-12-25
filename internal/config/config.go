@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ type Config struct {
 	Auth     Auth     `toml:"auth"`
 	Updates  Updates  `toml:"updates"`
 	APNS     APNS     `toml:"apns"`
+	FCM      FCM      `toml:"fcm"`
 	Log      Log      `toml:"log"`
 }
 
@@ -114,14 +116,13 @@ type Auth struct {
 	LockoutDuration      time.Duration `toml:"lockout_duration"       env:"AUTH_LOCKOUT_DURATION"`
 }
 
-// Updates points clients at a Fledge server for over-the-air application
-// releases. Coop hosts no packages of its own; it only reads release metadata
-// so that clients need one server address rather than two.
+// Updates advertises externally hosted app releases.
 type Updates struct {
-	Enabled        bool   `toml:"enabled"          env:"UPDATES_ENABLED"`
-	BaseURL        string `toml:"base_url"         env:"UPDATES_BASE_URL"`
-	ParentBundleID string `toml:"parent_bundle_id" env:"UPDATES_PARENT_BUNDLE_ID"`
-	ChildBundleID  string `toml:"child_bundle_id"  env:"UPDATES_CHILD_BUNDLE_ID"`
+	Enabled            bool   `toml:"enabled"              env:"UPDATES_ENABLED"`
+	BaseURL            string `toml:"base_url"             env:"UPDATES_BASE_URL"`
+	ParentBundleID     string `toml:"parent_bundle_id"     env:"UPDATES_PARENT_BUNDLE_ID"`
+	ChildBundleID      string `toml:"child_bundle_id"      env:"UPDATES_CHILD_BUNDLE_ID"`
+	AndroidManifestURL string `toml:"android_manifest_url" env:"UPDATES_ANDROID_MANIFEST_URL"`
 }
 
 // APNS holds optional push notification delivery settings. The key is the
@@ -142,6 +143,15 @@ type APNS struct {
 	ParentBundleID string `toml:"parent_bundle_id" env:"APNS_PARENT_BUNDLE_ID"`
 	ChildBundleID  string `toml:"child_bundle_id"  env:"APNS_CHILD_BUNDLE_ID"`
 }
+
+// FCM holds optional Android request decision delivery settings.
+type FCM struct {
+	Enabled         bool   `toml:"enabled"        env:"FCM_ENABLED"`
+	ProjectID       string `toml:"project_id"     env:"FCM_PROJECT_ID"`
+	CredentialsFile string `toml:"-"              env:"FCM_CREDENTIALS_FILE"`
+}
+
+var firebaseProjectID = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 
 // Log holds logging settings.
 type Log struct {
@@ -338,12 +348,27 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	if c.FCM.Enabled {
+		if !firebaseProjectID.MatchString(c.FCM.ProjectID) {
+			errs = append(errs, errors.New("fcm.project_id (COOP_FCM_PROJECT_ID) must be a Firebase project ID"))
+		}
+		if c.FCM.CredentialsFile == "" {
+			errs = append(errs, errors.New("COOP_FCM_CREDENTIALS_FILE is required when FCM is enabled"))
+		}
+	}
+
 	if c.Updates.Enabled {
 		if parsed, err := url.Parse(c.Updates.BaseURL); err != nil || parsed.Scheme != "https" || parsed.Host == "" {
 			errs = append(errs, errors.New("updates.base_url (COOP_UPDATES_BASE_URL) must be an HTTPS URL when updates are enabled"))
 		}
 		if c.Updates.ParentBundleID == "" || c.Updates.ChildBundleID == "" {
 			errs = append(errs, errors.New("updates.parent_bundle_id and updates.child_bundle_id must not be empty"))
+		}
+	}
+	if release := c.Updates.AndroidManifestURL; release != "" {
+		if parsed, err := url.Parse(release); err != nil || parsed.Scheme != "https" ||
+			parsed.Hostname() == "" || parsed.User != nil || parsed.Fragment != "" || parsed.RawQuery != "" || parsed.ForceQuery {
+			errs = append(errs, errors.New("updates.android_manifest_url (COOP_UPDATES_ANDROID_MANIFEST_URL) must be an HTTPS URL without credentials, a query, or a fragment"))
 		}
 	}
 

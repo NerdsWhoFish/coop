@@ -1232,6 +1232,12 @@ paths:
         - childToken: []
       parameters:
         - $ref: "#/components/parameters/ClientTraceparent"
+        - name: X-Coop-Client-Platform
+          in: header
+          schema:
+            type: string
+            enum: [ios, android]
+            default: ios
       requestBody:
         $ref: "#/components/requestBodies/NativeClientEvent"
       responses:
@@ -1605,6 +1611,38 @@ paths:
       responses:
         "204": { description: Registered }
 
+  /child/android-push-token:
+    put:
+      operationId: saveChildAndroidPushToken
+      tags: [child-activity]
+      summary: Register this paired Android device for decision notifications
+      description: A valid token replaces the previous registration for the device.
+      security:
+        - childToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 4096, pattern: '^[!-~]+$' }
+      responses:
+        "204": { description: Registered }
+        "400": { description: Invalid Android push token }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      operationId: deleteChildAndroidPushToken
+      tags: [child-activity]
+      summary: Remove this paired Android device's notification registration
+      security:
+        - childToken: []
+      responses:
+        "204": { description: Registration absent }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /child/requests:
     get:
       operationId: listChildRequests
@@ -1819,6 +1857,12 @@ components:
         needsSetup: { type: boolean }
         updates:
           $ref: "#/components/schemas/UpdateSource"
+        androidUpdates:
+          type: object
+          description: The Android release manifest, when configured.
+          required: [manifestUrl]
+          properties:
+            manifestUrl: { type: string, format: uri }
 
     UpdateSource:
       type: object

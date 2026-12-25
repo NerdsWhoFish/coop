@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">Cooper Watch</string>
     <string name="scan_coop_code">Point the camera at the Coop QR code</string>
+    <string name="approval_channel">Channel request decisions</string>
+    <string name="approval_verification">Checking a Coop notification</string>
+    <string name="approval_changed">Your grown-up made a decision on a channel request.</string>
 </resources>

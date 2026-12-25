@@ -297,8 +297,13 @@ func newDeviceDTO(d store.ChildDevice) deviceDTO {
 // Updates is absent when the server publishes no releases, which clients read
 // as "do not check" rather than as an error.
 type setupStatusDTO struct {
-	NeedsSetup bool        `json:"needsSetup"`
-	Updates    *updatesDTO `json:"updates,omitempty"`
+	NeedsSetup     bool               `json:"needsSetup"`
+	Updates        *updatesDTO        `json:"updates,omitempty"`
+	AndroidUpdates *androidUpdatesDTO `json:"androidUpdates,omitempty"`
+}
+
+type androidUpdatesDTO struct {
+	ManifestURL string `json:"manifestUrl"`
 }
 
 type updatesDTO struct {

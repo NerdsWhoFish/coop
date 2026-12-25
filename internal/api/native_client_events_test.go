@@ -87,6 +87,46 @@ func TestNativeRelayRejectsUnauthenticatedRequestsBeforeReadingPayload(t *testin
 	}
 }
 
+func TestNativeAndroidEventUsesBoundedPlatform(t *testing.T) {
+	var output bytes.Buffer
+	s := nativeEventServer(true, slog.New(slog.NewJSONHandler(&output, nil)))
+	handler := s.handle(func(w http.ResponseWriter, r *http.Request) error {
+		return s.handleChildClientEvent(w, r, auth.Child{})
+	})
+	for _, tc := range []struct {
+		platform []string
+		want     int
+	}{
+		{[]string{"android"}, http.StatusNoContent},
+		{[]string{"ios"}, http.StatusNoContent},
+		{nil, http.StatusNoContent},
+		{[]string{"sentinel"}, http.StatusBadRequest},
+		{[]string{"android", "ios"}, http.StatusBadRequest},
+	} {
+		output.Reset()
+		request := nativeEventRequest("/api/v1/child/client-events", nativeChildEvent)
+		for _, platform := range tc.platform {
+			request.Header.Add(nativePlatformHeader, platform)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != tc.want {
+			t.Fatalf("platform %v status = %d, want %d", tc.platform, response.Code, tc.want)
+		}
+		if tc.want == http.StatusNoContent {
+			platform := "ios"
+			if len(tc.platform) != 0 {
+				platform = tc.platform[0]
+			}
+			if !strings.Contains(output.String(), `"client_platform":"`+platform+`"`) {
+				t.Fatalf("missing native attribution: %s", output.String())
+			}
+		} else if strings.Contains(output.String(), "native.operation") || strings.Contains(output.String(), "sentinel") {
+			t.Fatalf("invalid platform reached telemetry: %s", output.String())
+		}
+	}
+}
+
 func TestNativeRelayRejectsUnsafePayloads(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

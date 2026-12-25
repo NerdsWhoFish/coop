@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
@@ -46,12 +47,14 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import fish.nerdswhofish.coop.child.R
 import fish.nerdswhofish.coop.child.data.Video
+import java.util.Locale
 
 internal val WatchInk = Color(0xFF1B1928)
 internal val WatchPanel = Color(0xFF2C2940)
 internal val WatchViolet = Color(0xFFBD93F9)
 internal val WatchCyan = Color(0xFF8BE9FD)
 internal val WatchLime = Color(0xFFDFFF9A)
+internal val WatchYellow = Color(0xFFFFD980)
 internal val WatchText = Color(0xFFF8F4FF)
 internal val WatchMuted = Color(0xFFC1B9D7)
 internal val WatchCardShape = RoundedCornerShape(22.dp)
@@ -184,27 +187,32 @@ internal fun VideoCard(
     video: Video,
     image: String?,
     modifier: Modifier = Modifier,
-    featured: Boolean = false,
-    locked: Boolean = video.locked == true,
+    locked: Boolean = video.locked,
+    pending: Boolean = false,
+    working: Boolean = false,
+    enabled: Boolean = true,
+    lockedAction: String = "Ask to watch",
     footnote: String? = null,
     onVideo: () -> Unit,
-    onChannel: () -> Unit,
+    onChannel: (() -> Unit)? = null,
 ) {
     Surface(modifier = modifier, shape = WatchCardShape, color = WatchPanel) {
         Column {
             Column(
                 Modifier.fillMaxWidth().clickable(
                     role = Role.Button,
-                    onClickLabel = if (locked) "Ask about this video" else "Play video",
+                    enabled = enabled && !working,
+                    onClickLabel = if (locked) lockedAction else "Play video",
                     onClick = onVideo,
                 ),
             ) {
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                     WatchImage(image, Modifier.matchParentSize())
-                    if (featured || locked) {
+                    if (locked) {
+                        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.46f)))
                         Surface(
-                            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-                            color = if (locked) WatchInk else WatchCyan,
+                            modifier = Modifier.align(Alignment.Center).padding(8.dp),
+                            color = if (pending) WatchLime else WatchYellow,
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Row(
@@ -212,27 +220,53 @@ internal fun VideoCard(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val tint = if (locked) WatchViolet else WatchInk
                                 Icon(
-                                    if (locked) Icons.Filled.Lock else Icons.Filled.PlayArrow,
+                                    if (pending) Icons.Filled.Check else Icons.Filled.Lock,
                                     contentDescription = null,
-                                    tint = tint,
+                                    tint = WatchInk,
                                     modifier = Modifier.size(19.dp),
                                 )
-                                Text(if (locked) "Ask to watch" else "Watch now", color = tint, fontWeight = FontWeight.Bold)
+                                Text(
+                                    when {
+                                        working -> "Asking…"
+                                        pending -> "Asked"
+                                        else -> lockedAction
+                                    },
+                                    color = WatchInk,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
                         }
+                    }
+                    video.durationSeconds?.takeIf { it > 0 }?.let { duration ->
+                        Text(
+                            formatVideoDuration(duration),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                                .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(5.dp))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
                     }
                 }
                 Text(
                     video.title,
-                    style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                    maxLines = if (featured) 3 else 2,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp),
                 )
             }
-            ChannelLink(video.channelTitle, onClick = onChannel, modifier = Modifier.padding(horizontal = 6.dp))
+            if (onChannel != null) {
+                ChannelLink(video.channelTitle, onClick = onChannel, modifier = Modifier.padding(horizontal = 6.dp))
+            } else if (video.channelTitle != null) {
+                Text(
+                    video.channelTitle,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 12.dp),
+                    color = WatchMuted,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
             if (footnote != null) {
                 Text(
                     footnote,
@@ -243,6 +277,14 @@ internal fun VideoCard(
             }
         }
     }
+}
+
+internal fun formatVideoDuration(seconds: Int): String {
+    val hours = seconds / 3600
+    val minutes = seconds / 60 % 60
+    val remaining = seconds % 60
+    return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, remaining)
+    else String.format(Locale.ROOT, "%d:%02d", minutes, remaining)
 }
 
 @Composable

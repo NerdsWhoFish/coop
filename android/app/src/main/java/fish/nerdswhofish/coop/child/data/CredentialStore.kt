@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-internal class StoredCredential(val server: ServerAddress, val token: String)
+internal class StoredCredential(val server: ServerAddress, val token: String, val pairedAtMillis: Long = 0)
 
 internal interface CredentialStore {
     fun read(): StoredCredential?
@@ -28,6 +28,8 @@ internal interface CredentialStore {
 
 internal class KeystoreCredentialStore(context: Context) : CredentialStore {
     private val file = AtomicFile(File(context.noBackupFilesDir, "coop-child-session"))
+
+    fun hasCredentialFile(): Boolean = file.baseFile.isFile
 
     override fun read(): StoredCredential? = storage {
         val encrypted = try {
@@ -47,7 +49,7 @@ internal class KeystoreCredentialStore(context: Context) : CredentialStore {
         val key = keyStore().getKey(KEY_ALIAS, null) as? SecretKey ?: generateKey()
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val plaintext = childJson.encodeToString(
-            CredentialEnvelope(credential.server.base, credential.token),
+            CredentialEnvelope(credential.server.base, credential.token, credential.pairedAtMillis),
         ).toByteArray(Charsets.UTF_8)
         val encrypted = try {
             cipher.doFinal(plaintext)
@@ -87,7 +89,7 @@ internal class KeystoreCredentialStore(context: Context) : CredentialStore {
                 plaintext.toString(Charsets.UTF_8),
             )
             if (!isDeviceToken(envelope.token)) return null
-            StoredCredential(ServerAddress.normalize(envelope.server), envelope.token)
+            StoredCredential(ServerAddress.normalize(envelope.server), envelope.token, envelope.pairedAtMillis)
         } catch (_: SerializationException) {
             null
         } catch (_: ChildApiException) {
@@ -135,7 +137,7 @@ internal class KeystoreCredentialStore(context: Context) : CredentialStore {
 }
 
 @Serializable
-private class CredentialEnvelope(val server: String, val token: String)
+private class CredentialEnvelope(val server: String, val token: String, val pairedAtMillis: Long = 0)
 
 private val DEVICE_TOKEN = Regex("[A-Za-z0-9_-]{1,512}")
 

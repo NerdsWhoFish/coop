@@ -53,6 +53,24 @@ func TestValidate(t *testing.T) {
 	}{
 		{name: "valid", mutate: func(*Config) {}},
 		{
+			name: "enabled FCM",
+			mutate: func(c *Config) {
+				c.FCM = FCM{Enabled: true, ProjectID: "coop-fixture", CredentialsFile: "/run/secrets/fcm.json"}
+			},
+		},
+		{
+			name:    "enabled FCM needs a credential file",
+			mutate:  func(c *Config) { c.FCM = FCM{Enabled: true, ProjectID: "coop-fixture"} },
+			wantErr: "COOP_FCM_CREDENTIALS_FILE",
+		},
+		{
+			name: "enabled FCM rejects invalid project ID",
+			mutate: func(c *Config) {
+				c.FCM = FCM{Enabled: true, ProjectID: "coop/fixture", CredentialsFile: "/fixture"}
+			},
+			wantErr: "fcm.project_id",
+		},
+		{
 			name:    "missing dsn",
 			mutate:  func(c *Config) { c.Database.DSN = "" },
 			wantErr: "database.dsn",
@@ -169,6 +187,26 @@ func TestValidate(t *testing.T) {
 }
 
 // One problem per restart is a miserable first run.
+func TestAndroidUpdatesManifestValidation(t *testing.T) {
+	for _, tc := range []struct {
+		url   string
+		valid bool
+	}{
+		{"", true},
+		{"https://releases.example/coop/latest.json", true},
+		{"http://releases.example/coop/latest.json", false},
+		{"https://user:password@releases.example/latest.json", false},
+		{"https://releases.example/latest.json?key=private", false},
+		{"https://releases.example/latest.json#fragment", false},
+	} {
+		cfg := validConfig()
+		cfg.Updates.AndroidManifestURL = tc.url
+		if err := cfg.Validate(); (err == nil) != tc.valid {
+			t.Errorf("valid = %t, got error %v", tc.valid, err)
+		}
+	}
+}
+
 func TestValidateReportsAllErrors(t *testing.T) {
 	cfg := validConfig()
 	cfg.Database.DSN = ""

@@ -32,6 +32,9 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) error
 			ChildBundleID:  updates.ChildBundleID,
 		}
 	}
+	if manifest := s.deps.Config.Updates.AndroidManifestURL; manifest != "" {
+		status.AndroidUpdates = &androidUpdatesDTO{ManifestURL: manifest}
+	}
 
 	writeJSON(w, s.deps.Logger, http.StatusOK, status)
 	return nil

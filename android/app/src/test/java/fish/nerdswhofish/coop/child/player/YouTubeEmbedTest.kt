@@ -34,6 +34,8 @@ class YouTubeEmbedTest {
         assertEquals("1", settings["playsinline"])
         assertEquals("1", settings["enablejsapi"])
         assertEquals(embed.origin, settings["origin"])
+        assertFalse(settings.containsKey("loop"))
+        assertFalse(settings.containsKey("playlist"))
 
         val wrapper = embed.html()
         assertTrue(wrapper.contains("""referrerpolicy="strict-origin-when-cross-origin""""))
@@ -41,6 +43,21 @@ class YouTubeEmbedTest {
         assertTrue(wrapper.contains("frame-src https://www.youtube-nocookie.com/embed/Abcdef12_-X"))
         assertTrue(wrapper.contains("""event.source !== frame.contentWindow"""))
         assertFalse(wrapper.contains("https://www.youtube.com/iframe_api"))
+    }
+
+    @Test
+    fun loopingUsesOnlyTheAlreadyAuthorizedVideo() {
+        val short = YouTubeEmbed.forApp("Abcdef12_-X", "fish.nerdswhofish.coop.child", loop = true)
+        val destination = URI(short.url)
+        val settings = destination.rawQuery.split('&').associate {
+            it.substringBefore('=') to it.substringAfter('=')
+        }
+
+        assertEquals("/embed/Abcdef12_-X", destination.path)
+        assertEquals("Abcdef12_-X", settings["playlist"])
+        assertEquals("1", settings["loop"])
+        assertTrue(short.allowsSubframe(destination))
+        assertFalse(short.allowsSubframe(URI("https://www.youtube-nocookie.com/embed/Zyxwvu98_-Q")))
     }
 
     @Test

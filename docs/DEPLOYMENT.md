@@ -58,16 +58,20 @@ The installed web app opens in its own window and needs a connection to your Coo
 
 ### Optional: push notifications
 
-With push enabled, parents are notified of channel requests and children of decisions, even with the apps closed.
-It needs one-time Apple work with the same developer team that signs your builds:
+On iOS, parents can receive channel requests and children can receive decisions while the apps are closed. Set up APNs with the developer team that signs your builds.
 
 1. On [developer.apple.com](https://developer.apple.com/account) under **Keys**, create a key with **Apple Push Notifications service (APNs)** checked and download the `.p8` file once. Note the key ID and your team ID.
 2. Under **Identifiers**, enable the **Push Notifications** capability on both app IDs and save. Do not create push SSL certificates; the `.p8` key replaces them.
 3. Give the server the key: set `apns.enabled`, `apns.keyID`, and `apns.teamID` in the Helm values with the PEM contents in your existing secret under `apns-key`, or set `COOP_APNS_ENABLED`, `COOP_APNS_KEY_ID`, `COOP_APNS_TEAM_ID`, and `COOP_APNS_KEY` for Compose.
 4. Rebuild and republish both apps so the push entitlement lands in their provisioning profiles.
 
-The backend only ever connects outbound to Apple, so no additional inbound exposure is needed.
-Notifications are best effort: with push left disabled the apps behave exactly as before, and the child app still refreshes itself while open.
+For Android decision alerts, use the Firebase project from the Cooper Watch Android build.
+
+1. Enable the Firebase Cloud Messaging API in that project. Give a dedicated Google service account for your Coop deployment the `cloudmessaging.messages.create` permission on the project.
+2. Store the service account JSON key in the deployment's protected runtime secret store. In Helm, store the JSON in `config.existingSecret` under `fcm-credentials` and set `fcm.enabled: true` and `fcm.projectID`. For Compose, mount the credential read-only and set `COOP_FCM_ENABLED=true`, `COOP_FCM_PROJECT_ID`, and `COOP_FCM_CREDENTIALS_FILE` to its path in the container.
+3. Open the paired Android app and allow decision notifications. On devices with Google Play services, the app registers its own installation with Coop.
+
+Push delivery uses outbound HTTPS to Apple for APNs and to Google for FCM. The Android payload contains the registration token and a fixed decision signal. Android shows a generic alert, and the signed-in app fetches decision details from Coop. Delivery is best effort. Children can still see decisions in the open app if push is disabled or unavailable.
 
 ## 4. Restrict the child device
 

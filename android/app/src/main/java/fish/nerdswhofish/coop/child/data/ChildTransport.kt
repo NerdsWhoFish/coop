@@ -16,7 +16,11 @@ internal class ChildRequest(
     val traceparent: String,
 )
 
-internal class ChildResponse(val status: Int, val body: String)
+internal class ChildResponse(
+    val status: Int,
+    val body: String,
+    val nativeTelemetryEnabled: Boolean = false,
+)
 
 internal fun interface ChildTransport {
     suspend fun execute(request: ChildRequest): ChildResponse
@@ -47,6 +51,7 @@ internal object HttpsChildTransport : ChildTransport {
             connection.setRequestProperty("traceparent", request.traceparent)
             connection.setRequestProperty("X-Coop-Client-Build", BuildConfig.VERSION_CODE.toString())
             connection.setRequestProperty("X-Coop-Client-Version", BuildConfig.VERSION_NAME)
+            connection.setRequestProperty("X-Coop-Client-Platform", "android")
             request.token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             request.body?.let { body ->
                 val bytes = body.toByteArray(Charsets.UTF_8)
@@ -61,7 +66,7 @@ internal object HttpsChildTransport : ChildTransport {
             } else {
                 ""
             }
-            ChildResponse(status, body)
+            ChildResponse(status, body, connection.getHeaderField("X-Coop-Native-Telemetry") == "1")
         } finally {
             connection.disconnect()
         }

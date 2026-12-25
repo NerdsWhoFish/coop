@@ -65,6 +65,12 @@ apns:
   environment: production
   keySecretKey: apns-key
 
+fcm:
+  enabled: false
+  projectID: ""
+  # A Google service account key in config.existingSecret.
+  credentialsSecretKey: fcm-credentials
+
 observability:
   otlpEndpoint: ""
   environment: production
@@ -77,6 +83,7 @@ updates:
   baseURL: ""
   parentBundleID: fish.nerdswhofish.coop.parent
   childBundleID: fish.nerdswhofish.coop.child
+  androidManifestURL: ""
 
 resources:
   requests:

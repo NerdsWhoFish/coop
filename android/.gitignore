@@ -2,6 +2,7 @@
 /.idea/
 /.kotlin/
 /local.properties
+/app/google-services.json
 **/build/
 *.jks
 *.keystore

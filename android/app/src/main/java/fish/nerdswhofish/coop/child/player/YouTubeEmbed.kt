@@ -4,9 +4,10 @@ import java.net.URI
 import java.net.URLDecoder
 import java.util.Locale
 
-internal class YouTubeEmbed private constructor(val videoId: String, val origin: String) {
+internal class YouTubeEmbed private constructor(val videoId: String, val origin: String, loop: Boolean) {
     private val embedPath = "/embed/$videoId"
-    val url = "$playerOrigin$embedPath?autoplay=1&playsinline=1&enablejsapi=1&rel=0&fs=0&origin=$origin"
+    val url = "$playerOrigin$embedPath?autoplay=1&playsinline=1&enablejsapi=1&rel=0&fs=0&origin=$origin" +
+        if (loop) "&loop=1&playlist=$videoId" else ""
 
     fun allowsSubframe(destination: URI): Boolean =
         destination.toString() == "about:blank" ||
@@ -184,10 +185,10 @@ internal class YouTubeEmbed private constructor(val videoId: String, val origin:
             return major == null || major >= 71
         }
 
-        fun forApp(videoId: String, applicationId: String): YouTubeEmbed {
+        fun forApp(videoId: String, applicationId: String, loop: Boolean = false): YouTubeEmbed {
             require(validVideoId(videoId))
             require(packagePattern.matches(applicationId))
-            return YouTubeEmbed(videoId, "https://${applicationId.lowercase(Locale.ROOT)}")
+            return YouTubeEmbed(videoId, "https://${applicationId.lowercase(Locale.ROOT)}", loop)
         }
 
         fun videoLink(destination: URI): String? {

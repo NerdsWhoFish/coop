@@ -41,8 +41,9 @@ type Deps struct {
 	Now      func() time.Time
 	Web      http.Handler
 
-	// Push is optional; a nil service delivers nothing.
-	Push *push.Service
+	// A nil service disables delivery for its platform.
+	Push        *push.Service
+	AndroidPush *push.AndroidService
 }
 
 // Server routes and serves the API.
@@ -188,6 +189,8 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/child/pair", s.handle(s.handlePair))
 	child("GET /api/v1/child/me", s.handleChildMe)
 	child("POST /api/v1/child/client-events", s.handleChildClientEvent)
+	child("PUT /api/v1/child/android-push-token", s.handleSaveAndroidPushToken)
+	child("DELETE /api/v1/child/android-push-token", s.handleDeleteAndroidPushToken)
 	child("GET /api/v1/child/feed", s.handleChildFeed)
 	child("GET /api/v1/child/discovery", s.handleChildDiscovery)
 	child("GET /api/v1/child/shorts", s.handleChildShorts)

@@ -19,6 +19,7 @@ import (
 )
 
 const nativeTelemetryHeader = "X-Coop-Native-Telemetry"
+const nativePlatformHeader = "X-Coop-Client-Platform"
 
 type nativeClientEvent struct {
 	Operation  string `json:"operation"`
@@ -61,6 +62,13 @@ func (s *Server) recordNativeClientEvent(w http.ResponseWriter, r *http.Request,
 		w.WriteHeader(http.StatusNotFound)
 		return nil
 	}
+	platform := "ios"
+	if supplied := r.Header.Values(nativePlatformHeader); app == "child" && len(supplied) != 0 {
+		if len(supplied) != 1 || (supplied[0] != "ios" && supplied[0] != "android") {
+			return badRequest("invalid client platform")
+		}
+		platform = supplied[0]
+	}
 	var event nativeClientEvent
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
 	decoder.DisallowUnknownFields()
@@ -82,11 +90,11 @@ func (s *Server) recordNativeClientEvent(w http.ResponseWriter, r *http.Request,
 	}
 
 	duration := time.Duration(*event.DurationMS) * time.Millisecond
-	ctx, span := otel.Tracer("coop/ios").Start(r.Context(), "ios."+event.Operation,
+	ctx, span := otel.Tracer("coop/"+platform).Start(r.Context(), platform+"."+event.Operation,
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithTimestamp(now.Add(-duration)),
 		trace.WithAttributes(
-			attribute.String("client.platform", "ios"),
+			attribute.String("client.platform", platform),
 			attribute.String("coop.app", app),
 			attribute.String("outcome", event.Outcome),
 		),
@@ -98,7 +106,7 @@ func (s *Server) recordNativeClientEvent(w http.ResponseWriter, r *http.Request,
 		level = slog.LevelWarn
 	}
 	s.deps.Logger.Log(ctx, level, "native.operation",
-		"client_platform", "ios", "app", app, "operation", event.Operation,
+		"client_platform", platform, "app", app, "operation", event.Operation,
 		"outcome", event.Outcome, "duration_ms", *event.DurationMS)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
