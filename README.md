@@ -93,10 +93,11 @@ Playback uses YouTube's official embedded player, so creators receive real views
 | `internal/ingest` | Scheduled approved-channel catalog refresh |
 | `internal/cleanup` | Daily expiry and ledger cleanup |
 | `internal/rank` | Recommendation scoring. Pure, no I/O |
-| `ios/CoopKit/Sources/CoopKit/openapi.yaml` | The API contract shared by both clients |
+| `ios/CoopKit/Sources/CoopKit/openapi.yaml` | The shared client API contract |
 | `ios/CoopKit` | Generated Swift API client and shared native code |
 | `ios/CooperTheCop` | SwiftUI parent app and XcodeGen project source |
 | `ios/CooperWatch` | SwiftUI child app and XcodeGen project source |
+| [`android`](android/README.md) | Android 9+ Cooper Watch development client |
 | `web` | React and TypeScript Cooper Watch browser client |
 | `adr/` | Architecture decision records |
 | `docs/DEPLOYMENT.md` | Production setup, device restrictions, recovery, and operations |
@@ -115,7 +116,8 @@ App Store publication still depends on the legal, content-rights, signing, accou
 - Node.js 24 or newer for building the embedded browser client
 - Postgres 16 or newer
 - A Google Cloud project with the YouTube Data API v3 enabled, and an API key
-- Xcode 16 or newer and XcodeGen 2.46 or newer for the native apps
+- Xcode 16 or newer and XcodeGen 2.46 or newer for the iOS apps
+- JDK 17 and Android SDK Platform 36 for the [Android client](android/README.md)
 
 Child-device network filtering must allow your Coop backend and the small set of YouTube player hosts listed in [the deployment guide](docs/DEPLOYMENT.md#4-restrict-the-child-device).
 

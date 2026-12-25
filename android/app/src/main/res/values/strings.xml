@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Cooper Watch</string>
+    <string name="scan_coop_code">Point the camera at the Coop QR code</string>
+</resources>

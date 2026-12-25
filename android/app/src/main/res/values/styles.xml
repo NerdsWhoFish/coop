@@ -1,0 +1,8 @@
+<resources>
+    <color name="watch_chrome">#15121C</color>
+    <style name="CooperWatchTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/watch_chrome</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

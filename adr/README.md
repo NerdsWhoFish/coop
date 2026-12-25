@@ -33,3 +33,4 @@ Records are numbered sequentially and are never rewritten: a decision that gets 
 | [0021](0021-delegate-package-hosting-to-fledge.md) | Delegate package hosting to Fledge | accepted | 2026-08-18 |
 | [0022](0022-use-household-recommendation-defaults-with-child-overrides.md) | Use household recommendation defaults with child overrides | accepted | 2026-08-30 |
 | [0023](0023-preserve-policy-and-history-when-deleting-a-parent.md) | Preserve policy and history when deleting a parent | proposed | 2026-09-18 |
+| [0026](0026-build-a-native-android-child-client.md) | Build a native Android child client against the shared API | proposed | 2026-12-24 |
