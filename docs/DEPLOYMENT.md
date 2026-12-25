@@ -41,12 +41,20 @@ Create each child profile and generate a pairing code from the parent app.
 Install Cooper Watch on the child's device, enter the same server origin, and redeem that code.
 Pairing codes are single-use and short-lived.
 
-Children can also open the bare Coop hostname from a computer.
+Children can also open the Coop HTTPS URL in a desktop or mobile browser.
 The browser shows a short-lived QR code that can be scanned with **Link a computer** in Cooper Watch or **Scan computer code** in a child's Cooper The Cop settings.
 The scanner approves the profile, but the QR code alone is not a login credential: the originating browser must also hold its private half of the handoff.
 If a camera is unavailable, create a normal one-time pairing code in the parent app and enter it in the browser.
 Each linked browser appears as its own revocable device in Cooper The Cop and reports playback independently.
 Parents can turn off **Allow computer linking** for an individual child without disconnecting browsers that are already paired.
+
+### Install Cooper Watch on Android
+
+1. Open your Coop HTTPS URL in Chrome on the child's Android device.
+2. Open Chrome's menu, choose **Add to Home screen** or **Install and create shortcut**, and select **Install**.
+3. Launch **Cooper Watch** from the home screen. If it asks you to link the device, approve its QR code from a paired app or enter a one-time pairing code from Cooper The Cop.
+
+The installed web app opens in its own window and needs a connection to your Coop server and YouTube's embedded player. Apply the child device restrictions below to control access outside Coop.
 
 ### Optional: push notifications
 

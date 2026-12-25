@@ -71,7 +71,7 @@ Playback uses YouTube's official embedded player, so creators receive real views
 - **Optional push notifications** with your own APNs key: requests reach parents and decisions reach children, and while the child app is open, an approval simply appears without disturbing playback.
 - **Negative keywords** that block individual videos inside otherwise-allowed channels, with every suppression visible to the parent and overridable in one tap.
 - **Multiple children**, each with their own subscriptions, allowlist, and settings.
-- **Computer access at the Coop hostname**, linked by scanning a short-lived QR code from either native app or by entering a parent's one-time pairing code.
+- **Browser access at the Coop hostname**, with a home-screen app on Android. Link with either native app's QR scanner or enter a parent's one-time pairing code. See [installation instructions](docs/DEPLOYMENT.md#install-cooper-watch-on-android).
 - **Multiple parents**, scoped to the children they are allowed to manage.
 - **Local subscriptions, likes, and dislikes** that never touch YouTube.
 - **No livestreams**, including finished livestream VODs.
